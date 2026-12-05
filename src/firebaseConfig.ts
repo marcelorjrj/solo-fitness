@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyb1Lq9LgogHkCIb14dTdxu2-0EA3nWnRI',
+  apiKey: 'AIzaSyb1Lq9LgogHkCIb14dTxu2-0EA3nWnRI',
   authDomain: 'solo-fitness-d36a7.firebaseapp.com',
   projectId: 'solo-fitness-d36a7',
   storageBucket: 'solo-fitness-d36a7.firebasestorage.app',
