@@ -157,98 +157,124 @@ export function SoloRpgScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#050B14" />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.topBar}>
-          <View>
-            <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text>
-            <Text style={styles.playerName}>{displayName}</Text>
-            <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}</Text>
-          </View>
-          <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-            <Text style={styles.logoutText}>Sair</Text>
-          </TouchableOpacity>
-        </View>
-
-        {systemBanner && (
-          <TouchableOpacity style={styles.bannerBox} onPress={() => setSystemBanner(null)}>
-            <Text style={styles.bannerText}>
-              [SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={styles.tabsRow}>
-          {([
-            { key: "status", label: "Status" },
-            { key: "missoes", label: "Missões" },
-            { key: "inventario", label: "Loja & Itens" },
-            { key: "ranking", label: "Ranking" },
-          ] as const).map((tab) => {
-            const selected = activeTab === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={[styles.tabBtn, selected && styles.tabBtnActive]}
-                onPress={() => setActiveTab(tab.key)}
-              >
-                <Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {activeTab === "status" && (
-          <View style={styles.sectionGap}>
-            <PlayerAvatar player={player} />
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text>
-              <Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text>
-              <Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text>
-              <Text style={styles.statLine}>Nível: {player.nivel}</Text>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
+      >
+        <View style={styles.pageContent}>
+          <View style={styles.topBar}>
+            <View style={styles.playerInfo}>
+              <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text>
+              <Text style={styles.playerName}>{displayName}</Text>
+              <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}</Text>
             </View>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>
-              {([
-                { key: "forca", label: "Força" },
-                { key: "agilidade", label: "Agilidade" },
-                { key: "resistencia", label: "Resistência" },
-                { key: "vitalidade", label: "Vitalidade" },
-              ] as const).map((attr) => (
-                <View key={attr.key} style={styles.attrRow}>
-                  <Text style={styles.attrText}>{attr.label}: {effectiveStats[attr.key]}</Text>
-                </View>
-              ))}
-            </View>
+            <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+              <Text style={styles.logoutText}>Sair</Text>
+            </TouchableOpacity>
           </View>
-        )}
 
-        {activeTab === "missoes" && (
-          <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />
-        )}
+          {systemBanner && (
+            <TouchableOpacity style={styles.bannerBox} onPress={() => setSystemBanner(null)}>
+              <Text style={styles.bannerText}>
+                [SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}
+              </Text>
+            </TouchableOpacity>
+          )}
 
-        {activeTab === "inventario" && (
-          <InventoryMarketPanel player={player} onUpdatePlayer={handleInventoryUpdate} />
-        )}
+          <View style={styles.tabsRow}>
+            {([
+              { key: "status", label: "Status" },
+              { key: "missoes", label: "Missões" },
+              { key: "inventario", label: "Loja & Itens" },
+              { key: "ranking", label: "Ranking" },
+            ] as const).map((tab) => {
+              const selected = activeTab === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[styles.tabBtn, selected && styles.tabBtnActive]}
+                  onPress={() => setActiveTab(tab.key)}
+                >
+                  <Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-        {activeTab === "ranking" && user && (
-          <RegionalRankingPanel
-            uid={user.uid}
-            nomeUsuario={user.displayName || user.email || undefined}
-            player={player}
-            onChangeRegion={handleChangeRegion}
-          />
-        )}
+          {activeTab === "status" && (
+            <View style={styles.sectionGap}>
+              <PlayerAvatar player={player} />
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text>
+                <Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text>
+                <Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text>
+                <Text style={styles.statLine}>Nível: {player.nivel}</Text>
+              </View>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>
+                {([
+                  { key: "forca", label: "Força" },
+                  { key: "agilidade", label: "Agilidade" },
+                  { key: "resistencia", label: "Resistência" },
+                  { key: "vitalidade", label: "Vitalidade" },
+                ] as const).map((attr) => (
+                  <View key={attr.key} style={styles.attrRow}>
+                    <Text style={styles.attrText}>{attr.label}: {effectiveStats[attr.key]}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {activeTab === "missoes" && (
+            <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />
+          )}
+
+          {activeTab === "inventario" && (
+            <InventoryMarketPanel player={player} onUpdatePlayer={handleInventoryUpdate} />
+          )}
+
+          {activeTab === "ranking" && user && (
+            <RegionalRankingPanel
+              uid={user.uid}
+              nomeUsuario={user.displayName || user.email || undefined}
+              player={player}
+              onChangeRegion={handleChangeRegion}
+            />
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#050B14", maxWidth: Platform.OS === "web" ? 680 : "100%", width: "100%", alignSelf: "center" },
+  container: {
+    flex: 1,
+    width: "100%",
+    backgroundColor: "#050B14",
+  },
   centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 },
   alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "800", letterSpacing: 1.5 },
-  scrollContent: { padding: 16, gap: 14 },
+  scrollView: {
+    flex: 1,
+    width: "100%",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: "center",
+    padding: Platform.OS === "web" ? 24 : 16,
+    paddingBottom: Platform.OS === "web" ? 48 : 24,
+  },
+  pageContent: {
+    width: "100%",
+    maxWidth: 680,
+    gap: 14,
+  },
   topBar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#0F172A", borderColor: "#1E293B", borderWidth: 1, borderRadius: 10, padding: 12 },
+  playerInfo: { flex: 1, paddingRight: 8 },
   systemTag: { color: "#00E5FF", fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
   playerName: { color: "#F8FAFC", fontSize: 16, fontWeight: "800", marginTop: 2 },
   rankSub: { color: "#94A3B8", fontSize: 12, marginTop: 2 },
@@ -256,8 +282,8 @@ const styles = StyleSheet.create({
   logoutText: { color: "#E2E8F0", fontSize: 12, fontWeight: "700" },
   bannerBox: { backgroundColor: "rgba(0, 229, 255, 0.14)", borderColor: "#00E5FF", borderWidth: 1, borderRadius: 8, padding: 10 },
   bannerText: { color: "#00E5FF", fontSize: 12, fontWeight: "700" },
-  tabsRow: { flexDirection: "row", gap: 6 },
-  tabBtn: { flex: 1, backgroundColor: "#0F172A", borderColor: "#1E293B", borderWidth: 1, paddingVertical: 9, borderRadius: 8, alignItems: "center" },
+  tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  tabBtn: { flexGrow: 1, flexBasis: Platform.OS === "web" ? 120 : 100, backgroundColor: "#0F172A", borderColor: "#1E293B", borderWidth: 1, paddingVertical: 9, borderRadius: 8, alignItems: "center" },
   tabBtnActive: { backgroundColor: "#172554", borderColor: "#38BDF8" },
   tabText: { color: "#94A3B8", fontSize: 12, fontWeight: "700" },
   tabTextActive: { color: "#FFFFFF" },

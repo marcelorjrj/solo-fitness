@@ -106,10 +106,9 @@ export default function App() {
       setConfirmation(result);
       setSystemMsg('Código SMS enviado! Digite o código recebido.');
     } catch (e: unknown) {
-      const msg =
-        e instanceof Error
-          ? e.message
-          : 'Erro ao enviar SMS. Verifique o formato +55DDDNUMERO.';
+      const msg = e instanceof Error
+        ? e.message
+        : 'Erro ao enviar SMS. Verifique o formato +55DDDNUMERO.';
       setSystemMsg(msg);
     } finally {
       setSubmitting(false);
@@ -149,7 +148,12 @@ export default function App() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#050B14" />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
+      >
         {systemMsg && (
           <TouchableOpacity style={styles.toastBox} onPress={() => setSystemMsg(null)}>
             <Text style={styles.toastText}>[SISTEMA] {systemMsg}</Text>
@@ -285,14 +289,24 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050B14',
-    maxWidth: Platform.OS === 'web' ? 500 : '100%',
     width: '100%',
-    alignSelf: 'center',
+    backgroundColor: '#050B14',
   },
   centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  scroll: { padding: 16, gap: 16 },
+  scroll: {
+    flex: 1,
+    width: '100%',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    padding: Platform.OS === 'web' ? 32 : 16,
+    paddingBottom: Platform.OS === 'web' ? 48 : 24,
+    gap: 16,
+  },
   toastBox: {
+    width: '100%',
+    maxWidth: 500,
     backgroundColor: 'rgba(0, 229, 255, 0.15)',
     borderWidth: 1,
     borderColor: '#00E5FF',
@@ -301,11 +315,13 @@ const styles = StyleSheet.create({
   },
   toastText: { color: '#00E5FF', fontSize: 12, fontWeight: 'bold', textAlign: 'center' },
   systemBox: {
+    width: '100%',
+    maxWidth: 500,
     backgroundColor: 'rgba(10, 25, 47, 0.92)',
     borderWidth: 1.5,
     borderColor: '#00E5FF',
     borderRadius: 8,
-    padding: 16,
+    padding: Platform.OS === 'web' ? 24 : 16,
     shadowColor: '#00E5FF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
