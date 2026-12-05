@@ -1,0 +1,183 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import { PlayerRPGState } from "../services/rpgSystem";
+import {
+  fetchRegionalRanking,
+  getHunterRankTitle,
+  RankingEntry,
+  REGIOES_DISPONIVEIS,
+  syncRegionalRankingEntry,
+} from "../services/regionalRanking";
+
+interface RegionalRankingPanelProps {
+  uid: string;
+  nomeUsuario?: string;
+  player: PlayerRPGState;
+  onChangeRegion: (novaRegiao: string) => void;
+}
+
+export function RegionalRankingPanel({
+  uid,
+  nomeUsuario,
+  player,
+  onChangeRegion,
+}: RegionalRankingPanelProps) {
+  const [entries, setEntries] = useState<RankingEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const carregarRanking = useCallback(async () => {
+    setLoading(true);
+    setErro(null);
+    try {
+      await syncRegionalRankingEntry(uid, player, nomeUsuario);
+      const lista = await fetchRegionalRanking(player.regiao);
+      setEntries(lista);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Erro ao carregar ranking regional.";
+      setErro(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [uid, nomeUsuario, player]);
+
+  useEffect(() => {
+    carregarRanking();
+  }, [carregarRanking]);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>RANKING REGIONAL</Text>
+        <TouchableOpacity style={styles.refreshBtn} onPress={carregarRanking}>
+          <Text style={styles.refreshText}>Atualizar</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Seletor de Região */}
+      <Text style={styles.subLabel}>Região selecionada: {player.regiao}</Text>
+      <View style={styles.regionsWrap}>
+        {REGIOES_DISPONIVEIS.map((regiao) => {
+          const ativa = player.regiao === regiao;
+          return (
+            <TouchableOpacity
+              key={regiao}
+              style={[styles.regionChip, ativa && styles.regionChipActive]}
+              onPress={() => onChangeRegion(regiao)}
+            >
+              <Text style={[styles.regionText, ativa && styles.regionTextActive]}>
+                {regiao}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* Estado de Carregamento / Erro / Lista */}
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color="#38BDF8" />
+          <Text style={styles.mutedText}>Sincronizando classificação regional...</Text>
+        </View>
+      ) : erro ? (
+        <Text style={styles.errorText}>{erro}</Text>
+      ) : entries.length === 0 ? (
+        <Text style={styles.mutedText}>
+          Nenhum jogador registrado nesta região ainda. Você é o primeiro!
+        </Text>
+      ) : (
+        <View style={styles.listBox}>
+          {entries.map((item, idx) => {
+            const ehVoce = item.uid === uid;
+            return (
+              <View
+                key={item.uid}
+                style={[styles.rowCard, ehVoce && styles.rowCardMe]}
+              >
+                <View style={styles.rowLeft}>
+                  <Text style={styles.posText}>#{idx + 1}</Text>
+                  <View>
+                    <Text style={styles.nameText}>
+                      {item.nomeExibicao} {ehVoce ? "(Você)" : ""}
+                    </Text>
+                    <Text style={styles.metaSub}>
+                      {getHunterRankTitle(item.nivel)} • Poder {item.poderTotal}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.rowRight}>
+                  <Text style={styles.lvlText}>NV. {item.nivel}</Text>
+                  <Text style={styles.xpText}>{item.xp} XP</Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    backgroundColor: "#111827",
+    borderColor: "#374151",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    gap: 10,
+  },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
+  refreshBtn: {
+    backgroundColor: "#1F2937",
+    borderColor: "#4B5563",
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  refreshText: { color: "#38BDF8", fontSize: 12, fontWeight: "700" },
+  subLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
+  regionsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  regionChip: {
+    backgroundColor: "#1F2937",
+    borderColor: "#374151",
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  regionChipActive: {
+    backgroundColor: "#1E3A8A",
+    borderColor: "#38BDF8",
+  },
+  regionText: { color: "#D1D5DB", fontSize: 11, fontWeight: "700" },
+  regionTextActive: { color: "#FFFFFF" },
+  centerBox: { alignItems: "center", gap: 6, paddingVertical: 12 },
+  mutedText: { color: "#9CA3AF", fontSize: 12 },
+  errorText: { color: "#F87171", fontSize: 12 },
+  listBox: { gap: 8, marginTop: 4 },
+  rowCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#0F172A",
+    borderColor: "#1F2937",
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+  },
+  rowCardMe: {
+    borderColor: "#38BDF8",
+    backgroundColor: "#172554",
+  },
+  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  posText: { color: "#FBBF24", fontSize: 15, fontWeight: "800", width: 28 },
+  nameText: { color: "#F9FAFB", fontSize: 14, fontWeight: "700" },
+  metaSub: { color: "#9CA3AF", fontSize: 11 },
+  rowRight: { alignItems: "flex-end" },
+  lvlText: { color: "#38BDF8", fontSize: 13, fontWeight: "800" },
+  xpText: { color: "#34D399", fontSize: 11, fontWeight: "700" },
+});
