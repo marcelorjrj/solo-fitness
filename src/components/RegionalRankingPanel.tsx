@@ -54,7 +54,6 @@ export function RegionalRankingPanel({
         </TouchableOpacity>
       </View>
 
-      {/* Seletor de Região */}
       <Text style={styles.subLabel}>Região selecionada: {player.regiao}</Text>
       <View style={styles.regionsWrap}>
         {REGIOES_DISPONIVEIS.map((regiao) => {
@@ -73,7 +72,6 @@ export function RegionalRankingPanel({
         })}
       </View>
 
-      {/* Estado de Carregamento / Erro / Lista */}
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#38BDF8" />
