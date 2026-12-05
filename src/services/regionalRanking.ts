@@ -58,7 +58,6 @@ export async function syncRegionalRankingEntry(
     atualizadoEm: Date.now(),
   };
 
-  // Salva no próprio doc do usuário e numa coleção dedicada ao ranking
   await Promise.all([
     setDoc(doc(db, "users", uid), { rankingEntry: entry }, { merge: true }),
     setDoc(doc(db, "regional_rankings", uid), entry, { merge: true }),
