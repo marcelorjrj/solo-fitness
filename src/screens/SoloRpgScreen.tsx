@@ -1,23 +1,31 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
-  ActivityIndicator,
-  SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
+  TouchableOpacity,
+  ScrollView,
+  SafeAreaView,
+  StatusBar,
+  Platform,
 } from "react-native";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { auth } from "../firebaseConfig";
 import {
-  getHunterRankTitle,
   PlayerRPGState,
-  RPGItem,
+  StatKey,
+  SHOP_ITEMS,
+  createInitialPlayerState,
+  getXpForNextLevel,
+  getTotalEffectiveStats,
+  toggleQuestCompletion,
+  buyShopItem,
+  toggleEquipItem,
+  allocateStatPoint,
+  getHunterRankTitle as getRankFromSystem,
 } from "../services/rpgSystem";
 import {
-  createInitialPlayerState,
-  loadAndSyncPlayerState,
+  loadPlayerState,
   savePlayerState,
 } from "../services/playerPersistence";
 import { syncRegionalRankingEntry } from "../services/regionalRanking";
@@ -26,254 +34,282 @@ import { PlayerAvatar } from "../components/PlayerAvatar";
 import { InventoryMarketPanel } from "../components/InventoryMarketPanel";
 import { RegionalRankingPanel } from "../components/RegionalRankingPanel";
 
-type ActiveTab = "quests" | "avatar" | "inventory" | "ranking";
+function resolveHunterRankTitle(nivel: number): string {
+  if (typeof getRankFromSystem === "function") {
+    return getRankFromSystem(nivel);
+  }
+  if (nivel >= 30) return "Rank S";
+  if (nivel >= 20) return "Rank A";
+  if (nivel >= 12) return "Rank B";
+  if (nivel >= 6) return "Rank C";
+  if (nivel >= 3) return "Rank D";
+  return "Rank E";
+}
+
+type ActiveTab = "status" | "missoes" | "inventario" | "ranking";
 
 export function SoloRpgScreen() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
-  const [authReady, setAuthReady] = useState(false);
-  const [player, setPlayer] = useState<PlayerRPGState | null>(null);
-  const [loadingData, setLoadingData] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("quests");
-  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [player, setPlayer] = useState<PlayerRPGState>(() =>
+    createInitialPlayerState()
+  );
+  const [loadingState, setLoadingState] = useState<boolean>(true);
+  const [savingState, setSavingState] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("status");
+  const [systemBanner, setSystemBanner] = useState<string | null>(null);
+
+  const persistAndSync = useCallback(
+    async (nextState: PlayerRPGState, currentUser: User | null, feedback?: string) => {
+      setPlayer(nextState);
+      if (feedback) {
+        setSystemBanner(feedback);
+      }
+
+      if (!currentUser) return;
+
+      setSavingState(true);
+      try {
+        await savePlayerState(currentUser.uid, nextState);
+        await syncRegionalRankingEntry(
+          currentUser.uid,
+          nextState,
+          currentUser.displayName || currentUser.email || undefined
+        );
+      } catch (e: unknown) {
+        const msg =
+          e instanceof Error ? e.message : "Erro ao salvar progresso no Sistema.";
+        setSystemBanner(msg);
+      } finally {
+        setSavingState(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
-      setAuthReady(true);
-
       if (!currentUser) {
-        setPlayer(null);
+        setPlayer(createInitialPlayerState());
+        setLoadingState(false);
         return;
       }
 
-      setLoadingData(true);
-      setBannerMsg(null);
+      setLoadingState(true);
       try {
-        const { state, mensagemSistema } = await loadAndSyncPlayerState(
-          currentUser.uid
-        );
-        setPlayer(state);
-        if (mensagemSistema) {
-          setBannerMsg(mensagemSistema);
-        }
+        const loaded = await loadPlayerState(currentUser.uid);
+        setPlayer(loaded);
         await syncRegionalRankingEntry(
           currentUser.uid,
-          state,
+          loaded,
           currentUser.displayName || currentUser.email || undefined
         );
-      } catch (err: unknown) {
+      } catch (e: unknown) {
         const msg =
-          err instanceof Error
-            ? err.message
-            : "Erro ao carregar dados do jogador no Firestore.";
-        setBannerMsg(`[ERRO] ${msg}`);
-        setPlayer(createInitialPlayerState());
+          e instanceof Error ? e.message : "Erro ao carregar ficha do jogador.";
+        setSystemBanner(msg);
       } finally {
-        setLoadingData(false);
+        setLoadingState(false);
       }
     });
 
-    return () => unsubscribe();
+    return unsub;
   }, []);
 
-  const persistState = useCallback(
-    async (nextState: PlayerRPGState, syncRanking = false) => {
-      setPlayer(nextState);
-      if (!user) return;
-
-      setSaving(true);
-      try {
-        await savePlayerState(user.uid, nextState);
-        if (syncRanking) {
-          await syncRegionalRankingEntry(
-            user.uid,
-            nextState,
-            user.displayName || user.email || undefined
-          );
-        }
-      } catch (err: unknown) {
-        const msg =
-          err instanceof Error ? err.message : "Falha ao salvar no Firestore.";
-        setBannerMsg(`[ERRO AO SALVAR] ${msg}`);
-      } finally {
-        setSaving(false);
-      }
-    },
-    [user]
-  );
-
-  const handleQuestUpdate = useCallback(
-    async (
-      nextState: PlayerRPGState,
-      feedback: { droppedItem: RPGItem | null; leveledUp: boolean; aviso?: string }
-    ) => {
-      const avisos: string[] = [];
-      if (feedback.aviso) avisos.push(feedback.aviso);
-      if (feedback.leveledUp) {
-        avisos.push(
-          `[LEVEL UP] Você alcançou o Nível ${nextState.nivel} (${getHunterRankTitle(nextState.nivel)})!`
-        );
-      }
-      if (feedback.droppedItem) {
-        avisos.push(
-          `[DROP] Você obteve: ${feedback.droppedItem.nome}!`
-        );
-      }
-      if (avisos.length > 0) {
-        setBannerMsg(avisos.join(" • "));
-      }
-
-      await persistState(nextState, feedback.leveledUp);
-    },
-    [persistState]
-  );
-
-  const handleAppearanceChange = useCallback(
-    async (nextAparencia: PlayerRPGState["aparencia"]) => {
-      if (!player) return;
-      const nextState: PlayerRPGState = {
-        ...player,
-        aparencia: nextAparencia,
-      };
-      setBannerMsg("Aparência do avatar atualizada.");
-      await persistState(nextState, false);
-    },
-    [player, persistState]
-  );
-
-  const handleInventoryOrMarketUpdate = useCallback(
-    async (nextState: PlayerRPGState, aviso?: string) => {
-      if (aviso) setBannerMsg(aviso);
-      await persistState(nextState, true);
-    },
-    [persistState]
-  );
-
-  const handleRegionChange = useCallback(
-    async (novaRegiao: string) => {
-      if (!player) return;
-      const nextState: PlayerRPGState = {
-        ...player,
-        regiao: novaRegiao,
-      };
-      setBannerMsg(`Região alterada para ${novaRegiao}.`);
-      await persistState(nextState, true);
-    },
-    [player, persistState]
-  );
-
-  async function handleLogout() {
-    await signOut(auth);
-  }
-
-  if (!authReady || loadingData) {
-    return (
-      <SafeAreaView style={styles.centerScreen}>
-        <ActivityIndicator size="large" color="#38BDF8" />
-        <Text style={styles.loadingText}>Sincronizando com o Sistema...</Text>
-      </SafeAreaView>
+  const handleToggleQuest = async (questId: string) => {
+    const updated = toggleQuestCompletion(player, questId);
+    await persistAndSync(
+      updated,
+      user,
+      "Missão atualizada e XP sincronizado com o Sistema."
     );
-  }
+  };
 
-  if (!user || !player) {
+  const handleBuyItem = async (itemId: string) => {
+    const result = buyShopItem(player, itemId);
+    if (!result.ok) {
+      setSystemBanner(result.message || "Não foi possível adquirir o item.");
+      return;
+    }
+    await persistAndSync(
+      result.state,
+      user,
+      result.message || "Item adicionado ao inventário."
+    );
+  };
+
+  const handleToggleEquip = async (itemId: string) => {
+    const updated = toggleEquipItem(player, itemId);
+    await persistAndSync(updated, user, "Equipamento atualizado.");
+  };
+
+  const handleAllocateStat = async (stat: StatKey) => {
+    const updated = allocateStatPoint(player, stat);
+    if (updated === player) {
+      setSystemBanner("Sem pontos de atributo disponíveis.");
+      return;
+    }
+    await persistAndSync(updated, user, "Ponto de atributo distribuído.");
+  };
+
+  const handleChangeRegion = async (novaRegiao: string) => {
+    const updated: PlayerRPGState = {
+      ...player,
+      regiao: novaRegiao,
+    };
+    await persistAndSync(updated, user, `Região alterada para ${novaRegiao}.`);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Erro ao sair da conta.";
+      setSystemBanner(msg);
+    }
+  };
+
+  const xpNeeded = getXpForNextLevel(player.nivel);
+  const effectiveStats = getTotalEffectiveStats(player);
+  const rankTitle = resolveHunterRankTitle(player.nivel);
+  const displayName =
+    user?.displayName ||
+    user?.email ||
+    (user?.uid ? `Caçador #${user.uid.slice(0, 6)}` : "Jogador");
+
+  if (loadingState) {
     return (
-      <SafeAreaView style={styles.centerScreen}>
-        <Text style={styles.title}>SOLO FITNESS RPG</Text>
-        <Text style={styles.mutedText}>
-          Faça login na sua tela de autenticação para acessar missões, avatar, inventário e ranking.
-        </Text>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centerBox}>
+          <Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text>
+        </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#050B14" />
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Cabeçalho do Jogador */}
         <View style={styles.topBar}>
           <View>
-            <Text style={styles.systemTag}>SISTEMA • {getHunterRankTitle(player.nivel)}</Text>
-            <Text style={styles.playerName}>
-              {user.displayName || user.email || `Caçador #${user.uid.slice(0, 6)}`}
-            </Text>
-            <Text style={styles.subMeta}>
-              Nv. {player.nivel} • {player.moedas} moedas • {player.regiao}
-              {saving ? " • Salvando..." : ""}
+            <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text>
+            <Text style={styles.playerName}>{displayName}</Text>
+            <Text style={styles.rankSub}>
+              {rankTitle} • Nível {player.nivel} • {player.regiao}
             </Text>
           </View>
-
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
             <Text style={styles.logoutText}>Sair</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Banner de Avisos / Penalidades / Drops */}
-        {bannerMsg && (
-          <View style={styles.bannerBox}>
-            <Text style={styles.bannerText}>{bannerMsg}</Text>
-            <TouchableOpacity onPress={() => setBannerMsg(null)}>
-              <Text style={styles.closeBanner}>✕</Text>
-            </TouchableOpacity>
+        {systemBanner && (
+          <TouchableOpacity
+            style={styles.bannerBox}
+            onPress={() => setSystemBanner(null)}
+          >
+            <Text style={styles.bannerText}>
+              [SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.tabsRow}>
+          {(
+            [
+              { key: "status", label: "Status" },
+              { key: "missoes", label: "Missões" },
+              { key: "inventario", label: "Loja & Itens" },
+              { key: "ranking", label: "Ranking" },
+            ] as const
+          ).map((tab) => {
+            const selected = activeTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.tabBtn, selected && styles.tabBtnActive]}
+                onPress={() => setActiveTab(tab.key)}
+              >
+                <Text style={[styles.tabText, selected && styles.tabTextActive]}>
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {activeTab === "status" && (
+          <View style={styles.sectionGap}>
+            <PlayerAvatar
+              nivel={player.nivel}
+              rankTitle={rankTitle}
+              equippedIds={player.equippedIds || []}
+            />
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text>
+              <Text style={styles.statLine}>
+                XP: {player.xp} / {xpNeeded}
+              </Text>
+              <Text style={styles.statLine}>Ouro: {player.ouro ?? 0} G</Text>
+              <Text style={styles.statLine}>
+                Pontos disponíveis: {player.pontosDisponiveis ?? 0}
+              </Text>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>
+              {(
+                [
+                  { key: "forca", label: "Força" },
+                  { key: "agilidade", label: "Agilidade" },
+                  { key: "resistencia", label: "Resistência" },
+                  { key: "vitalidade", label: "Vitalidade" },
+                ] as const
+              ).map((attr) => (
+                <View key={attr.key} style={styles.attrRow}>
+                  <Text style={styles.attrText}>
+                    {attr.label}: {effectiveStats[attr.key]}
+                  </Text>
+                  {(player.pontosDisponiveis ?? 0) > 0 && (
+                    <TouchableOpacity
+                      style={styles.plusBtn}
+                      onPress={() => handleAllocateStat(attr.key)}
+                    >
+                      <Text style={styles.plusText}>+1</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+            </View>
           </View>
         )}
 
-        {/* Navegação entre Módulos */}
-        <View style={styles.tabsRow}>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === "quests" && styles.tabBtnActive]}
-            onPress={() => setActiveTab("quests")}
-          >
-            <Text style={styles.tabText}>Missões</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === "avatar" && styles.tabBtnActive]}
-            onPress={() => setActiveTab("avatar")}
-          >
-            <Text style={styles.tabText}>Avatar</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === "inventory" && styles.tabBtnActive]}
-            onPress={() => setActiveTab("inventory")}
-          >
-            <Text style={styles.tabText}>Mercado</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === "ranking" && styles.tabBtnActive]}
-            onPress={() => setActiveTab("ranking")}
-          >
-            <Text style={styles.tabText}>Ranking</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Conteúdo da Aba Selecionada */}
-        {activeTab === "quests" && (
-          <QuestsPanel player={player} onUpdatePlayer={handleQuestUpdate} />
-        )}
-
-        {activeTab === "avatar" && (
-          <PlayerAvatar
-            player={player}
-            onChangeAppearance={handleAppearanceChange}
+        {activeTab === "missoes" && (
+          <QuestsPanel
+            quests={player.quests || []}
+            onToggleQuest={handleToggleQuest}
           />
         )}
 
-        {activeTab === "inventory" && (
+        {activeTab === "inventario" && (
           <InventoryMarketPanel
-            player={player}
-            onUpdatePlayer={handleInventoryOrMarketUpdate}
+            shopItems={SHOP_ITEMS}
+            ouro={player.ouro ?? 0}
+            inventoryIds={player.inventoryIds || []}
+            equippedIds={player.equippedIds || []}
+            onBuyItem={handleBuyItem}
+            onToggleEquip={handleToggleEquip}
           />
         )}
 
-        {activeTab === "ranking" && (
+        {activeTab === "ranking" && user && (
           <RegionalRankingPanel
             uid={user.uid}
             nomeUsuario={user.displayName || user.email || undefined}
             player={player}
-            onChangeRegion={handleRegionChange}
+            onChangeRegion={handleChangeRegion}
           />
         )}
       </ScrollView>
@@ -282,67 +318,148 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#030712" },
-  scrollContent: { padding: 14, gap: 12, paddingBottom: 32 },
-  centerScreen: {
+  container: {
     flex: 1,
-    backgroundColor: "#030712",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-    gap: 10,
+    backgroundColor: "#050B14",
+    maxWidth: Platform.OS === "web" ? 680 : "100%",
+    width: "100%",
+    alignSelf: "center",
   },
-  loadingText: { color: "#CBD5E1", fontSize: 13, fontWeight: "600" },
-  title: { color: "#FFFFFF", fontSize: 20, fontWeight: "800" },
-  mutedText: { color: "#9CA3AF", fontSize: 13, textAlign: "center" },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  alertTitle: {
+    color: "#00E5FF",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 1.5,
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 14,
+  },
   topBar: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#111827",
-    borderColor: "#1F2937",
+    backgroundColor: "#0F172A",
+    borderColor: "#1E293B",
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
   },
-  systemTag: { color: "#38BDF8", fontSize: 11, fontWeight: "800", letterSpacing: 0.8 },
-  playerName: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
-  subMeta: { color: "#9CA3AF", fontSize: 12, marginTop: 2 },
+  systemTag: {
+    color: "#00E5FF",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+  },
+  playerName: {
+    color: "#F8FAFC",
+    fontSize: 16,
+    fontWeight: "800",
+    marginTop: 2,
+  },
+  rankSub: {
+    color: "#94A3B8",
+    fontSize: 12,
+    marginTop: 2,
+  },
   logoutBtn: {
-    backgroundColor: "#1F2937",
-    borderColor: "#374151",
+    backgroundColor: "#1E293B",
+    borderColor: "#334155",
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 6,
   },
-  logoutText: { color: "#F87171", fontSize: 12, fontWeight: "700" },
+  logoutText: {
+    color: "#E2E8F0",
+    fontSize: 12,
+    fontWeight: "700",
+  },
   bannerBox: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#1E1B4B",
-    borderColor: "#818CF8",
+    backgroundColor: "rgba(0, 229, 255, 0.14)",
+    borderColor: "#00E5FF",
     borderWidth: 1,
     borderRadius: 8,
     padding: 10,
-    gap: 8,
   },
-  bannerText: { color: "#E0E7FF", fontSize: 12, fontWeight: "700", flex: 1 },
-  closeBanner: { color: "#C7D2FE", fontSize: 14, fontWeight: "800", paddingHorizontal: 4 },
-  tabsRow: { flexDirection: "row", gap: 6 },
+  bannerText: {
+    color: "#00E5FF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  tabsRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
   tabBtn: {
     flex: 1,
-    backgroundColor: "#111827",
-    borderColor: "#374151",
+    backgroundColor: "#0F172A",
+    borderColor: "#1E293B",
     borderWidth: 1,
     paddingVertical: 9,
     borderRadius: 8,
     alignItems: "center",
   },
   tabBtnActive: {
-    backgroundColor: "#1D4ED8",
-    borderColor: "#60A5FA",
+    backgroundColor: "#172554",
+    borderColor: "#38BDF8",
   },
-  tabText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  tabText: {
+    color: "#94A3B8",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  tabTextActive: {
+    color: "#FFFFFF",
+  },
+  sectionGap: {
+    gap: 12,
+  },
+  card: {
+    backgroundColor: "#111827",
+    borderColor: "#1F2937",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 14,
+    gap: 8,
+  },
+  cardTitle: {
+    color: "#38BDF8",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  statLine: {
+    color: "#E2E8F0",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  attrRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  attrText: {
+    color: "#F8FAFC",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  plusBtn: {
+    backgroundColor: "#00E5FF",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  plusText: {
+    color: "#050B14",
+    fontSize: 12,
+    fontWeight: "900",
+  },
 });
