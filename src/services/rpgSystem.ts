@@ -92,6 +92,15 @@ export function getWorkoutMultiplier(nivel: number): number {
   return 1 + Math.floor(Math.max(1, nivel) / 5) * 0.25;
 }
 
+export function getHunterRankTitle(nivel: number): string {
+  if (nivel >= 30) return "Rank S";
+  if (nivel >= 20) return "Rank A";
+  if (nivel >= 12) return "Rank B";
+  if (nivel >= 6) return "Rank C";
+  if (nivel >= 3) return "Rank D";
+  return "Rank E";
+}
+
 export function generateDailyQuests(nivel: number): Quest[] {
   const mult = getWorkoutMultiplier(nivel);
   const seriesBase = nivel >= 10 ? 4 : nivel >= 5 ? 4 : 3;
@@ -178,6 +187,37 @@ export function generateInstantQuest(nivel: number): Quest {
   };
 }
 
+export function createInitialPlayerState(): PlayerRPGState {
+  return {
+    regiao: "RJ - Teresópolis",
+    nivel: 1,
+    xp: 0,
+    moedas: 100,
+    stats: {
+      forca: 10,
+      agilidade: 10,
+      resistencia: 10,
+      vitalidade: 10,
+    },
+    aparencia: {
+      corPele: "#E0AC69",
+      cabelo: "preto",
+      aura: "azul_sistema",
+    },
+    equipados: {
+      cabeca: null,
+      torso: null,
+      maos: null,
+      pernas: null,
+      acessorio: null,
+    },
+    inventario: [],
+    ultimoResetDiario: getTodayKey(),
+    desafiosDiarios: generateDailyQuests(1),
+    desafioInstantaneoAtivo: null,
+  };
+}
+
 export function applyDailyPenaltyIfNeeded(state: PlayerRPGState): {
   nextState: PlayerRPGState;
   mensagemSistema: string | null;
@@ -237,7 +277,6 @@ export function rollItemDrop(categoria: WorkoutCategory, boostChance = 1): RPGIt
   const bonus =
     Math.floor(Math.random() * (cfg.maxBonus - cfg.minBonus + 1)) + cfg.minBonus;
 
-  // boostChance > 1 pode melhorar raridade em missões rápidas se quiser expandir depois
   if (boostChance < 0) return null;
 
   return {
