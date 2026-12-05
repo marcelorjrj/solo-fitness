@@ -1,8 +1,8 @@
-import { initializeApp, gettApps, getApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
-Const firebaseConfig = {
+const firebaseConfig = {
   apiKey: 'AIzaSyb1Lq9LgogHkCIb14dTdxu2-0EA3nWnRI',
   authDomain: 'solo-fitness-d36a7.firebaseapp.com',
   projectId: 'solo-fitness-d36a7',
@@ -10,7 +10,9 @@ Const firebaseConfig = {
   messagingSenderId: '875478103137',
   appId: '1:875478103137:web:e877aeba0c767aecd2a620',
 };
-Const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const auth =getAuth(app);
+
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+
+export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const db = getFirestore(app);
