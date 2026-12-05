@@ -241,21 +241,15 @@ export function SoloRpgScreen() {
 
         {activeTab === "status" && (
           <View style={styles.sectionGap}>
-            <PlayerAvatar
-              nivel={player.nivel}
-              rankTitle={rankTitle}
-              equippedIds={player.equippedIds || []}
-            />
+            <PlayerAvatar player={player} />
 
             <View style={styles.card}>
               <Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text>
               <Text style={styles.statLine}>
                 XP: {player.xp} / {xpNeeded}
               </Text>
-              <Text style={styles.statLine}>Ouro: {player.ouro ?? 0} G</Text>
-              <Text style={styles.statLine}>
-                Pontos disponíveis: {player.pontosDisponiveis ?? 0}
-              </Text>
+              <Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text>
+              <Text style={styles.statLine}>Nível: {player.nivel}</Text>
             </View>
 
             <View style={styles.card}>
@@ -272,14 +266,6 @@ export function SoloRpgScreen() {
                   <Text style={styles.attrText}>
                     {attr.label}: {effectiveStats[attr.key]}
                   </Text>
-                  {(player.pontosDisponiveis ?? 0) > 0 && (
-                    <TouchableOpacity
-                      style={styles.plusBtn}
-                      onPress={() => handleAllocateStat(attr.key)}
-                    >
-                      <Text style={styles.plusText}>+1</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               ))}
             </View>
@@ -288,19 +274,22 @@ export function SoloRpgScreen() {
 
         {activeTab === "missoes" && (
           <QuestsPanel
-            quests={player.quests || []}
+            quests={player.desafiosDiarios || []}
+            instantQuest={player.desafioInstantaneoAtivo}
             onToggleQuest={handleToggleQuest}
           />
         )}
 
         {activeTab === "inventario" && (
           <InventoryMarketPanel
-            shopItems={SHOP_ITEMS}
-            ouro={player.ouro ?? 0}
-            inventoryIds={player.inventoryIds || []}
-            equippedIds={player.equippedIds || []}
-            onBuyItem={handleBuyItem}
-            onToggleEquip={handleToggleEquip}
+            inventory={player.inventario || []}
+            equipped={player.equipados || {}}
+            moedas={player.moedas || 0}
+            onSellItem={(itemId) => persistAndSync(
+              { ...player, inventario: player.inventario.filter((item) => item.id !== itemId) },
+              user,
+              "Item vendido."
+            )}
           />
         )}
 
@@ -450,16 +439,5 @@ const styles = StyleSheet.create({
     color: "#F8FAFC",
     fontSize: 14,
     fontWeight: "700",
-  },
-  plusBtn: {
-    backgroundColor: "#00E5FF",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  plusText: {
-    color: "#050B14",
-    fontSize: 12,
-    fontWeight: "900",
   },
 });
