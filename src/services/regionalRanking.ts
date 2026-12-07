@@ -11,12 +11,14 @@ import { getTotalEffectiveStats, PlayerRPGState } from "./rpgSystem";
 
 export interface RankingEntry {
   uid: string;
-  nomeExibicao: string;
+  nome: string;
   regiao: string;
   nivel: number;
   xp: number;
-  poderTotal: number;
-  atualizadoEm: number;
+  rankTitle: string;
+  updatedAt: number;
+  poderTotal?: number;
+  nomeExibicao?: string;
 }
 
 export const REGIOES_DISPONIVEIS = [
@@ -37,40 +39,104 @@ export function getHunterRankTitle(nivel: number): string {
   return "Rank E";
 }
 
+function sanitizeRankingEntry(entry: RankingEntry): RankingEntry {
+  return Object.fromEntries(
+    Object.entries(entry).filter(([, value]) => value !== undefined)
+  ) as RankingEntry;
+}
+
+const RANKING_TIMEOUT_MS = 10_000;
+
+function withRankingTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(message)), RANKING_TIMEOUT_MS);
+    promise.then(
+      (value) => {
+        clearTimeout(timeout);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timeout);
+        reject(error);
+      }
+    );
+  });
+}
+
 export async function syncRegionalRankingEntry(
   uid: string,
   state: PlayerRPGState,
   nomeExibicao?: string
 ): Promise<void> {
-  const efetivos = getTotalEffectiveStats(state);
-  const poderTotal =
-    efetivos.forca + efetivos.agilidade + efetivos.resistencia + efetivos.vitalidade;
+  try {
+    const efetivos = getTotalEffectiveStats(state);
+    const poderTotal = efetivos.forca + efetivos.agilidade + efetivos.resistencia + efetivos.vitalidade;
+    const name = nomeExibicao?.trim() || `Caçador #${uid.slice(0, 6)}`;
 
-  const entry: RankingEntry = {
-    uid,
-    nomeExibicao: nomeExibicao?.trim() || `Caçador #${uid.slice(0, 6)}`,
-    regiao: state.regiao,
-    nivel: state.nivel,
-    xp: state.xp,
-    poderTotal,
-    atualizadoEm: Date.now(),
-  };
+    const entry: RankingEntry = sanitizeRankingEntry({
+      uid,
+      nome: name,
+      nomeExibicao: name,
+      regiao: state.regiao,
+      nivel: state.nivel,
+      xp: state.xp,
+      rankTitle: getHunterRankTitle(state.nivel),
+      updatedAt: Date.now(),
+      poderTotal,
+    });
 
-  await Promise.all([
-    setDoc(doc(db, "users", uid), { rankingEntry: entry }, { merge: true }),
-    setDoc(doc(db, "regional_rankings", uid), entry, { merge: true }),
-  ]);
+    await withRankingTimeout(
+      Promise.all([
+        setDoc(doc(db, "users", uid), { rankingEntry: entry }, { merge: true }),
+        setDoc(doc(db, "regional_rankings", uid), entry, { merge: true }),
+      ]).then(() => undefined),
+      "O ranking regional excedeu 10 segundos para sincronizar."
+    );
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+    console.error("[regionalRanking] Falha ao sincronizar entrada:", code || error);
+  } finally {
+    console.info("[regionalRanking] syncRegionalRankingEntry finalizado:", uid);
+  }
 }
 
 export async function fetchRegionalRanking(
   regiao: string,
   maxResultados = 20
 ): Promise<RankingEntry[]> {
-  // Filtrar pela região e ordenar aqui evita exigir um índice composto no Firestore.
-  const q = query(collection(db, "regional_rankings"), where("regiao", "==", regiao));
-  const snapshot = await getDocs(q);
-  return snapshot.docs
-    .map((d) => d.data() as RankingEntry)
-    .sort((a, b) => b.nivel - a.nivel || b.xp - a.xp || b.poderTotal - a.poderTotal)
-    .slice(0, maxResultados);
+  try {
+    // Filtra pelo campo regiao; ordenação é feita no cliente para não exigir índice composto.
+    const rankingQuery = query(
+      collection(db, "regional_rankings"),
+      where("regiao", "==", regiao)
+    );
+    const snapshot = await withRankingTimeout(
+      getDocs(rankingQuery),
+      "A consulta do ranking excedeu 10 segundos."
+    );
+
+    return snapshot.docs
+      .map((snapshotDoc) => {
+        const data = snapshotDoc.data();
+        return {
+          uid: typeof data.uid === "string" ? data.uid : snapshotDoc.id,
+          nome: typeof data.nome === "string" ? data.nome : (typeof data.nomeExibicao === "string" ? data.nomeExibicao : "Caçador"),
+          nomeExibicao: typeof data.nomeExibicao === "string" ? data.nomeExibicao : (typeof data.nome === "string" ? data.nome : undefined),
+          regiao: typeof data.regiao === "string" ? data.regiao : regiao,
+          nivel: typeof data.nivel === "number" ? data.nivel : 1,
+          xp: typeof data.xp === "number" ? data.xp : 0,
+          rankTitle: typeof data.rankTitle === "string" ? data.rankTitle : getHunterRankTitle(typeof data.nivel === "number" ? data.nivel : 1),
+          updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : 0,
+          poderTotal: typeof data.poderTotal === "number" ? data.poderTotal : 0,
+        };
+      })
+      .sort((a, b) => b.nivel - a.nivel || b.xp - a.xp || (b.poderTotal || 0) - (a.poderTotal || 0))
+      .slice(0, maxResultados);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+    console.error("[regionalRanking] Falha ao buscar ranking:", code || error);
+    return [];
+  } finally {
+    console.info("[regionalRanking] fetchRegionalRanking finalizado:", regiao);
+  }
 }

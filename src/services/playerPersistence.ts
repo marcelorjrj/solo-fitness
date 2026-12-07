@@ -9,7 +9,7 @@ import {
 } from "./rpgSystem";
 
 const PLAYER_CACHE_PREFIX = "@solo-fitness/player/";
-const FIRESTORE_TIMEOUT_MS = 10000;
+const FIRESTORE_TIMEOUT_MS = 10_000;
 const saveQueues = new Map<string, Promise<void>>();
 
 function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
@@ -28,6 +28,17 @@ function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
   });
 }
 
+function sanitizeForFirestore(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (Array.isArray(value)) return value.map(sanitizeForFirestore);
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [key, sanitizeForFirestore(nested)])
+    );
+  }
+  return value;
+}
+
 function getPlayerCacheKey(uid: string): string {
   return `${PLAYER_CACHE_PREFIX}${uid}`;
 }
@@ -43,13 +54,18 @@ export async function readCachedPlayerState(uid: string): Promise<PlayerRPGState
 
     const parsed: unknown = JSON.parse(stored);
     return isPlayerState(parsed) ? normalizePlayerState(parsed, "RJ - Teresópolis") : null;
-  } catch {
+  } catch (error) {
+    console.warn("[playerPersistence] Falha ao ler cache local:", error);
     return null;
   }
 }
 
 async function cachePlayerState(uid: string, state: PlayerRPGState): Promise<void> {
-  await AsyncStorage.setItem(getPlayerCacheKey(uid), JSON.stringify(state));
+  try {
+    await AsyncStorage.setItem(getPlayerCacheKey(uid), JSON.stringify(sanitizeForFirestore(state)));
+  } catch (error) {
+    console.warn("[playerPersistence] Falha ao gravar cache local:", error);
+  }
 }
 
 export function createInitialPlayerState(regiao = "RJ - Teresópolis"): PlayerRPGState {
@@ -75,15 +91,19 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
   return {
     ...fallback,
     ...raw,
+    regiao: typeof raw.regiao === "string" ? raw.regiao : fallback.regiao,
+    nivel: typeof raw.nivel === "number" ? raw.nivel : fallback.nivel,
+    xp: typeof raw.xp === "number" ? raw.xp : fallback.xp,
+    moedas: typeof raw.moedas === "number" ? raw.moedas : fallback.moedas,
     stats: { ...fallback.stats, ...(raw.stats || {}) },
     aparencia: { ...fallback.aparencia, ...(raw.aparencia || {}) },
     equipados: { ...fallback.equipados, ...(raw.equipados || {}) },
-    inventario: Array.isArray(raw.inventario) ? raw.inventario : [],
+    inventario: Array.isArray(raw.inventario) ? raw.inventario : fallback.inventario,
     desafiosDiarios:
       Array.isArray(raw.desafiosDiarios) && raw.desafiosDiarios.length > 0
         ? raw.desafiosDiarios
         : generateDailyQuests(raw.nivel || 1),
-    desafioInstantaneoAtivo: raw.desafioInstantaneoAtivo || null,
+    desafioInstantaneoAtivo: raw.desafioInstantaneoAtivo ?? null,
     ultimoResetDiario: raw.ultimoResetDiario || getTodayKey(),
   };
 }
@@ -113,43 +133,56 @@ export async function loadAndSyncPlayerState(
 
     if (!isPlayerState(cloudState) || nextState.ultimoResetDiario !== baseState.ultimoResetDiario) {
       await withTimeout(
-        setDoc(ref, { rpg: nextState }, { merge: true }),
+        setDoc(ref, { rpg: sanitizeForFirestore(nextState) }, { merge: true }),
         "O servidor não respondeu ao salvar o progresso inicial."
       );
     }
 
     return { state: nextState, mensagemSistema };
   } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+    console.warn("[playerPersistence] Falha ao carregar/sincronizar:", code || error);
+
     const cachedState = await readCachedPlayerState(uid);
-    if (cachedState) {
-      return {
-        state: cachedState,
-        mensagemSistema: error instanceof Error
-          ? `${error.message} Progresso local carregado; tente sincronizar quando a conexão voltar.`
-          : "Sem conexão. Progresso local carregado; tente sincronizar quando a conexão voltar.",
-      };
-    }
-    throw error;
+    const fallback = cachedState
+      ? normalizePlayerState(cachedState, regiaoPadrao)
+      : createInitialPlayerState(regiaoPadrao);
+
+    const detail = error instanceof Error
+      ? error.message
+      : "Sem conexão ou erro de permissão da nuvem.";
+
+    return {
+      state: fallback,
+      mensagemSistema: `${detail} Progresso local carregado; tente sincronizar quando a conexão voltar.`,
+    };
+  } finally {
+    console.info("[playerPersistence] loadAndSyncPlayerState finalizado:", uid);
   }
 }
 
 export async function savePlayerState(uid: string, state: PlayerRPGState): Promise<void> {
-  // Grava localmente primeiro para não perder progresso se a rede ou Firestore estiver indisponível.
-  await cachePlayerState(uid, state);
-
-  const ref = doc(db, "users", uid);
-  const previousSave = saveQueues.get(uid) ?? Promise.resolve();
-  const currentSave = previousSave
-    .catch(() => undefined)
-    .then(() => withTimeout(
-      setDoc(ref, { rpg: state }, { merge: true }),
-      "O salvamento na nuvem excedeu 10 segundos. Seu progresso está salvo neste dispositivo; tente novamente quando a conexão voltar."
-    ));
-
-  saveQueues.set(uid, currentSave);
   try {
+    await cachePlayerState(uid, state);
+
+    const ref = doc(db, "users", uid);
+    const previousSave = saveQueues.get(uid) ?? Promise.resolve();
+    const sanitizedState = sanitizeForFirestore(state) as PlayerRPGState;
+    const currentSave = previousSave
+      .catch(() => undefined)
+      .then(() => withTimeout(
+        setDoc(ref, { rpg: sanitizedState }, { merge: true }),
+        "O salvamento na nuvem excedeu 10 segundos. Seu progresso está salvo neste dispositivo."
+      ))
+      .catch((error: unknown) => {
+        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+        console.error("[playerPersistence] Falha ao salvar:", code || error);
+        throw error;
+      });
+
+    saveQueues.set(uid, currentSave);
     await currentSave;
   } finally {
-    if (saveQueues.get(uid) === currentSave) saveQueues.delete(uid);
+    console.info("[playerPersistence] savePlayerState finalizado:", uid);
   }
 }
