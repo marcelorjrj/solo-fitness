@@ -33,24 +33,35 @@ export function RegionalRankingPanel({
       await syncRegionalRankingEntry(uid, player, nomeUsuario);
       const lista = await fetchRegionalRanking(player.regiao);
       setEntries(lista);
+      if (lista.length === 0) {
+        setErro("Ranking indisponível ou sem registros nesta região.");
+      }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Erro ao carregar ranking regional.";
-      setErro(msg);
+      setErro(e instanceof Error ? e.message : "Erro ao carregar ranking regional.");
     } finally {
       setLoading(false);
     }
   }, [uid, nomeUsuario, player]);
 
   useEffect(() => {
-    carregarRanking();
+    let active = true;
+    if (!active) return;
+    void carregarRanking();
+    return () => {
+      active = false;
+    };
   }, [carregarRanking]);
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>RANKING REGIONAL</Text>
-        <TouchableOpacity style={styles.refreshBtn} onPress={carregarRanking}>
-          <Text style={styles.refreshText}>Atualizar</Text>
+        <TouchableOpacity
+          style={[styles.refreshBtn, loading && styles.disabledBtn]}
+          onPress={carregarRanking}
+          disabled={loading}
+        >
+          <Text style={styles.refreshText}>{loading ? "Sincronizando..." : "Atualizar"}</Text>
         </TouchableOpacity>
       </View>
 
@@ -64,9 +75,7 @@ export function RegionalRankingPanel({
               style={[styles.regionChip, ativa && styles.regionChipActive]}
               onPress={() => onChangeRegion(regiao)}
             >
-              <Text style={[styles.regionText, ativa && styles.regionTextActive]}>
-                {regiao}
-              </Text>
+              <Text style={[styles.regionText, ativa && styles.regionTextActive]}>{regiao}</Text>
             </TouchableOpacity>
           );
         })}
@@ -80,30 +89,21 @@ export function RegionalRankingPanel({
       ) : erro ? (
         <Text style={styles.errorText}>{erro}</Text>
       ) : entries.length === 0 ? (
-        <Text style={styles.mutedText}>
-          Nenhum jogador registrado nesta região ainda. Você é o primeiro!
-        </Text>
+        <Text style={styles.mutedText}>Nenhum jogador registrado nesta região ainda. Você é o primeiro!</Text>
       ) : (
         <View style={styles.listBox}>
           {entries.map((item, idx) => {
             const ehVoce = item.uid === uid;
+            const name = item.nomeExibicao || item.nome;
             return (
-              <View
-                key={item.uid}
-                style={[styles.rowCard, ehVoce && styles.rowCardMe]}
-              >
+              <View key={item.uid} style={[styles.rowCard, ehVoce && styles.rowCardMe]}>
                 <View style={styles.rowLeft}>
                   <Text style={styles.posText}>#{idx + 1}</Text>
                   <View>
-                    <Text style={styles.nameText}>
-                      {item.nomeExibicao} {ehVoce ? "(Você)" : ""}
-                    </Text>
-                    <Text style={styles.metaSub}>
-                      {getHunterRankTitle(item.nivel)} • Poder {item.poderTotal}
-                    </Text>
+                    <Text style={styles.nameText}>{name} {ehVoce ? "(Você)" : ""}</Text>
+                    <Text style={styles.metaSub}>{item.rankTitle || getHunterRankTitle(item.nivel)} • Poder {item.poderTotal || 0}</Text>
                   </View>
                 </View>
-
                 <View style={styles.rowRight}>
                   <Text style={styles.lvlText}>NV. {item.nivel}</Text>
                   <Text style={styles.xpText}>{item.xp} XP</Text>
@@ -118,59 +118,24 @@ export function RegionalRankingPanel({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: "#111827",
-    borderColor: "#374151",
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
-    gap: 10,
-  },
+  container: { backgroundColor: "#111827", borderColor: "#374151", borderWidth: 1, borderRadius: 10, padding: 12, gap: 10 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  refreshBtn: {
-    backgroundColor: "#1F2937",
-    borderColor: "#4B5563",
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
+  refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
+  disabledBtn: { opacity: 0.55 },
   refreshText: { color: "#38BDF8", fontSize: 12, fontWeight: "700" },
   subLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
   regionsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  regionChip: {
-    backgroundColor: "#1F2937",
-    borderColor: "#374151",
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  regionChipActive: {
-    backgroundColor: "#1E3A8A",
-    borderColor: "#38BDF8",
-  },
+  regionChip: { backgroundColor: "#1F2937", borderColor: "#374151", borderWidth: 1, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 },
+  regionChipActive: { backgroundColor: "#1E3A8A", borderColor: "#38BDF8" },
   regionText: { color: "#D1D5DB", fontSize: 11, fontWeight: "700" },
   regionTextActive: { color: "#FFFFFF" },
   centerBox: { alignItems: "center", gap: 6, paddingVertical: 12 },
   mutedText: { color: "#9CA3AF", fontSize: 12 },
   errorText: { color: "#F87171", fontSize: 12 },
   listBox: { gap: 8, marginTop: 4 },
-  rowCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#0F172A",
-    borderColor: "#1F2937",
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-  },
-  rowCardMe: {
-    borderColor: "#38BDF8",
-    backgroundColor: "#172554",
-  },
+  rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 8, padding: 10 },
+  rowCardMe: { borderColor: "#38BDF8", backgroundColor: "#172554" },
   rowLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
   posText: { color: "#FBBF24", fontSize: 15, fontWeight: "800", width: 28 },
   nameText: { color: "#F9FAFB", fontSize: 14, fontWeight: "700" },

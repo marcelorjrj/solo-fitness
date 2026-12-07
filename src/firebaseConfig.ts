@@ -5,12 +5,12 @@ import {
   GoogleAuthProvider,
   initializeAuth,
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyB1Lq9lgogHkCIbl4dTdDxu2-0EA3nWnRI",
+  apiKey: "AIzaSyB1Lq9lgogHkCIbl4dTdDxu2-0EA3nRjQ",
   authDomain: "solo-fitness-d36a7.firebaseapp.com",
   projectId: "solo-fitness-d36a7",
   storageBucket: "solo-fitness-d36a7.firebasestorage.app",
@@ -28,11 +28,13 @@ function createAuth() {
       persistence: getReactNativePersistence(AsyncStorage),
     });
   } catch {
-    // Suporta hot reload quando o Firebase Auth já foi inicializado.
     return getAuth(app);
   }
 }
 
 export const auth = createAuth();
 export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
+export const db = initializeFirestore(app, {
+  experimentalForceLongPolling: true,
+  useFetchStreams: false,
+});

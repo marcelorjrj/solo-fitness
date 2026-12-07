@@ -34,7 +34,16 @@ function resolveHunterRankTitle(nivel: number): string {
   return getRankFromSystem(nivel);
 }
 
-type ActiveTab = "status" | "missoes" | "inventario" | "ranking";
+function getFirebaseErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = String((error as { code?: unknown }).code);
+    if (code.includes("permission-denied")) return "Permissão negada pelo Firestore. Verifique as regras e autenticação.";
+    if (code.includes("unavailable") || code.includes("network")) return "Falha de rede ao sincronizar. Progresso local mantido.";
+  }
+  return error instanceof Error ? error.message : "Não foi possível sincronizar com a nuvem.";
+}
+
+ type ActiveTab = "status" | "missoes" | "inventario" | "ranking";
 
 export function SoloRpgScreen() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -59,15 +68,15 @@ export function SoloRpgScreen() {
     try {
       await savePlayerState(currentUser.uid, nextState);
       setCloudStatus("saved");
-
-      syncRegionalRankingEntry(
+      void syncRegionalRankingEntry(
         currentUser.uid,
         nextState,
         currentUser.displayName || currentUser.email || undefined
-      ).catch(() => undefined);
-    } catch {
+      );
+    } catch (error) {
+      console.error("[SoloRpgScreen] Falha no salvamento:", error);
       setCloudStatus("offline");
-      setSystemBanner("Progresso guardado localmente. Não foi possível sincronizar com a nuvem agora.");
+      setSystemBanner(`Progresso guardado localmente. ${getFirebaseErrorMessage(error)}`);
     } finally {
       setSavingState(false);
     }
@@ -79,33 +88,35 @@ export function SoloRpgScreen() {
       if (!currentUser) {
         setPlayer(createInitialPlayerState());
         setLoadingState(false);
+        setSavingState(false);
         return;
       }
 
       setLoadingState(true);
 
-      const cached = await readCachedPlayerState(currentUser.uid);
-      if (cached) {
-        setPlayer(cached);
-        setLoadingState(false);
-      }
-
       try {
+        const cached = await readCachedPlayerState(currentUser.uid);
+        if (cached) {
+          setPlayer(cached);
+          setLoadingState(false);
+        }
+
         const loaded = await loadAndSyncPlayerState(currentUser.uid);
         setPlayer(loaded.state);
         setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
 
-        syncRegionalRankingEntry(
+        void syncRegionalRankingEntry(
           currentUser.uid,
           loaded.state,
           currentUser.displayName || currentUser.email || undefined
-        ).catch(() => undefined);
-      } catch (e: unknown) {
+        );
+      } catch (error) {
         setCloudStatus("offline");
-        setSystemBanner(e instanceof Error ? e.message : "Erro ao carregar ficha do jogador.");
+        setSystemBanner(`Erro ao carregar ficha do jogador. ${getFirebaseErrorMessage(error)}`);
       } finally {
         setLoadingState(false);
+        setSavingState(false);
       }
     });
 
@@ -145,8 +156,8 @@ export function SoloRpgScreen() {
     }
     try {
       await signOut(auth);
-    } catch (e: unknown) {
-      setSystemBanner(e instanceof Error ? e.message : "Erro ao sair da conta.");
+    } catch (error: unknown) {
+      setSystemBanner(error instanceof Error ? error.message : "Erro ao sair da conta.");
     }
   };
 
