@@ -2,8 +2,6 @@ import {
   collection,
   doc,
   getDocs,
-  limit,
-  orderBy,
   query,
   setDoc,
   where,
@@ -68,14 +66,11 @@ export async function fetchRegionalRanking(
   regiao: string,
   maxResultados = 20
 ): Promise<RankingEntry[]> {
-  const q = query(
-    collection(db, "regional_rankings"),
-    where("regiao", "==", regiao),
-    orderBy("nivel", "desc"),
-    orderBy("xp", "desc"),
-    limit(maxResultados)
-  );
-
+  // Filtrar pela região e ordenar aqui evita exigir um índice composto no Firestore.
+  const q = query(collection(db, "regional_rankings"), where("regiao", "==", regiao));
   const snapshot = await getDocs(q);
-  return snapshot.docs.map((d) => d.data() as RankingEntry);
+  return snapshot.docs
+    .map((d) => d.data() as RankingEntry)
+    .sort((a, b) => b.nivel - a.nivel || b.xp - a.xp || b.poderTotal - a.poderTotal)
+    .slice(0, maxResultados);
 }

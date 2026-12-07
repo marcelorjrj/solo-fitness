@@ -9,7 +9,24 @@ import {
 } from "./rpgSystem";
 
 const PLAYER_CACHE_PREFIX = "@solo-fitness/player/";
+const FIRESTORE_TIMEOUT_MS = 10000;
 const saveQueues = new Map<string, Promise<void>>();
+
+function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(message)), FIRESTORE_TIMEOUT_MS);
+    promise.then(
+      (value) => {
+        clearTimeout(timeout);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timeout);
+        reject(error);
+      }
+    );
+  });
+}
 
 function getPlayerCacheKey(uid: string): string {
   return `${PLAYER_CACHE_PREFIX}${uid}`;
@@ -78,7 +95,10 @@ export async function loadAndSyncPlayerState(
   const ref = doc(db, "users", uid);
 
   try {
-    const snap = await getDoc(ref);
+    const snap = await withTimeout(
+      getDoc(ref),
+      "A conexão com o servidor demorou demais. O progresso local será usado."
+    );
     const cloudState = snap.exists() ? snap.data()?.rpg : null;
 
     let baseState: PlayerRPGState;
@@ -92,7 +112,10 @@ export async function loadAndSyncPlayerState(
     await cachePlayerState(uid, nextState);
 
     if (!isPlayerState(cloudState) || nextState.ultimoResetDiario !== baseState.ultimoResetDiario) {
-      await setDoc(ref, { rpg: nextState }, { merge: true });
+      await withTimeout(
+        setDoc(ref, { rpg: nextState }, { merge: true }),
+        "O servidor não respondeu ao salvar o progresso inicial."
+      );
     }
 
     return { state: nextState, mensagemSistema };
@@ -101,7 +124,9 @@ export async function loadAndSyncPlayerState(
     if (cachedState) {
       return {
         state: cachedState,
-        mensagemSistema: "Sem conexão. Progresso local carregado; o salvamento na nuvem será tentado novamente.",
+        mensagemSistema: error instanceof Error
+          ? `${error.message} Progresso local carregado; tente sincronizar quando a conexão voltar.`
+          : "Sem conexão. Progresso local carregado; tente sincronizar quando a conexão voltar.",
       };
     }
     throw error;
@@ -109,15 +134,17 @@ export async function loadAndSyncPlayerState(
 }
 
 export async function savePlayerState(uid: string, state: PlayerRPGState): Promise<void> {
+  // Grava localmente primeiro para não perder progresso se a rede ou Firestore estiver indisponível.
+  await cachePlayerState(uid, state);
+
   const ref = doc(db, "users", uid);
   const previousSave = saveQueues.get(uid) ?? Promise.resolve();
-
   const currentSave = previousSave
     .catch(() => undefined)
-    .then(async () => {
-      await cachePlayerState(uid, state);
-      await setDoc(ref, { rpg: state }, { merge: true });
-    });
+    .then(() => withTimeout(
+      setDoc(ref, { rpg: state }, { merge: true }),
+      "O salvamento na nuvem excedeu 10 segundos. Seu progresso está salvo neste dispositivo; tente novamente quando a conexão voltar."
+    ));
 
   saveQueues.set(uid, currentSave);
   try {
