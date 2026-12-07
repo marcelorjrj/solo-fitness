@@ -10,7 +10,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyB1Lq9lgogHkCIbl4dTdDxu2-0EA3nRjQ",
+  apiKey: "AIzaSyB1Lq9lgogHkCIbl4dTdDxu2-0EA3nWnRI",
   authDomain: "solo-fitness-d36a7.firebaseapp.com",
   projectId: "solo-fitness-d36a7",
   storageBucket: "solo-fitness-d36a7.firebasestorage.app",
