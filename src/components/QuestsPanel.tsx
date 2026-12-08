@@ -9,12 +9,12 @@ import {
   Quest,
   RPGItem,
 } from "../services/rpgSystem";
+import { ExerciseContext, ExerciseEquipment, GeneratedWorkout, generateWorkout } from "../services/exerciseCatalog";
 import {
-  ExerciseContext,
-  ExerciseEquipment,
-  GeneratedWorkout,
-  generateWorkout,
-} from "../services/exerciseCatalog";
+  completeExtraDailyMission,
+  PlayerWithExtraMission,
+  reconcileExtraDailyMission,
+} from "../services/extraDailyMission";
 
 interface QuestsPanelProps {
   player: PlayerRPGState;
@@ -41,12 +41,13 @@ const EQUIPMENT_OPTIONS: Array<{ value: ExerciseEquipment | "qualquer"; label: s
   { value: "rua_pista", label: "Rua/pista" },
 ];
 
-function formatRemaining(expiraEm?: number): string {
-  if (!expiraEm) return "";
-  const diff = Math.max(0, expiraEm - Date.now());
-  const min = Math.floor(diff / 60000);
-  const seg = Math.floor((diff % 60000) / 1000);
-  return `${String(min).padStart(2, "0")}:${String(seg).padStart(2, "0")}`;
+function formatRemaining(deadline?: number): string {
+  if (!deadline || !Number.isFinite(deadline)) return "--:--";
+  const remaining = Math.max(0, deadline - Date.now());
+  const hours = Math.floor(remaining / 3_600_000);
+  const minutes = Math.floor((remaining % 3_600_000) / 60_000);
+  const seconds = Math.floor((remaining % 60_000) / 1_000);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
 export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
@@ -54,14 +55,32 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
   const [context, setContext] = useState<ExerciseContext>("todos");
   const [equipment, setEquipment] = useState<ExerciseEquipment | "qualquer">("qualquer");
   const [workout, setWorkout] = useState<GeneratedWorkout | null>(null);
+  const [missionMinimized, setMissionMinimized] = useState(false);
+  const xpProximo = getXpForNextLevel(player.nivel);
+  const extraMission = (player as PlayerWithExtraMission).extraDailyMission;
 
   useEffect(() => {
-    if (!player.desafioInstantaneoAtivo?.expiraEm) return;
-    const timer = setInterval(() => setTick((t) => t + 1), 1000);
+    const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
     return () => clearInterval(timer);
-  }, [player.desafioInstantaneoAtivo?.expiraEm]);
+  }, []);
 
-  const xpProximo = getXpForNextLevel(player.nivel);
+  useEffect(() => {
+    if (!extraMission || extraMission.status !== "active") return;
+    const isExpired = Date.now() >= extraMission.expiresAt;
+    const isNewLocalDate = extraMission.dateKey !== (() => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    })();
+    if (!isExpired && !isNewLocalDate) return;
+    const result = reconcileExtraDailyMission(player as PlayerWithExtraMission);
+    if (result.changed) {
+      onUpdatePlayer(result.state as PlayerRPGState, {
+        droppedItem: null,
+        leveledUp: false,
+        aviso: result.message || "Missão Extra atualizada.",
+      });
+    }
+  }, [extraMission?.status, extraMission?.expiresAt, extraMission?.dateKey, player, onUpdatePlayer]);
 
   function handleConcluirQuest(quest: Quest) {
     const { nextState, droppedItem, leveledUp } = completeQuestWithRewards(player, quest.id);
@@ -71,8 +90,7 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
   function handleGerarInstantanea() {
     if (player.desafioInstantaneoAtivo) return;
     const nova = generateInstantQuest(player.nivel);
-    const nextState: PlayerRPGState = { ...player, desafioInstantaneoAtivo: nova };
-    onUpdatePlayer(nextState, {
+    onUpdatePlayer({ ...player, desafioInstantaneoAtivo: nova }, {
       droppedItem: null,
       leveledUp: false,
       aviso: `[MISSÃO URGENTE] ${nova.titulo} iniciada!`,
@@ -80,23 +98,27 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
   }
 
   function handleGenerateWorkout() {
-    const currentPlayer = player as PlayerRPGState & { recentExerciseIds?: string[] };
     const generated = generateWorkout({
       nivel: player.nivel,
       rankTitle: getHunterRankTitle(player.nivel),
       contexto: context,
       equipamento: equipment,
-      recentExerciseIds: currentPlayer.recentExerciseIds,
+      recentExerciseIds: player.recentExerciseIds,
     });
     setWorkout(generated);
-    const nextState = {
-      ...player,
-      recentExerciseIds: generated.recentExerciseIds,
-    } as PlayerRPGState;
-    onUpdatePlayer(nextState, {
+    onUpdatePlayer({ ...player, recentExerciseIds: generated.recentExerciseIds }, {
       droppedItem: null,
       leveledUp: false,
       aviso: generated.aviso || `Treino gerado com ${generated.exercicios.length} exercícios variados.`,
+    });
+  }
+
+  function handleCompleteExtraMission() {
+    const result = completeExtraDailyMission(player as PlayerWithExtraMission);
+    onUpdatePlayer(result.state as PlayerRPGState, {
+      droppedItem: null,
+      leveledUp: result.state.nivel > player.nivel,
+      aviso: result.message,
     });
   }
 
@@ -104,14 +126,41 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>SISTEMA DE MISSÕES</Text>
-        <Text style={styles.levelBadge}>
-          NV. {player.nivel} • {player.xp}/{xpProximo} XP • {player.moedas} MOEDAS
-        </Text>
+        <Text style={styles.levelBadge}>NV. {player.nivel} • {player.xp}/{xpProximo} XP • {player.moedas} MOEDAS</Text>
       </View>
+
+      {extraMission?.status === "active" && (
+        <View style={styles.extraMissionBox}>
+          <View style={styles.missionHeader}>
+            <Text style={styles.sectionLabel}>⚡ MISSÃO EXTRA DO SISTEMA</Text>
+            <TouchableOpacity onPress={() => setMissionMinimized((value) => !value)}>
+              <Text style={styles.minimizeText}>{missionMinimized ? "Expandir" : "Minimizar"}</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.missionTimer}>⏱ Tempo restante: {formatRemaining(extraMission.expiresAt)}</Text>
+          {!missionMinimized && (
+            <>
+              <Text style={styles.questTitle}>{extraMission.titulo}</Text>
+              <Text style={styles.questMeta}>{extraMission.metaTexto}</Text>
+              <Text style={styles.questDesc}>{extraMission.descricao}</Text>
+              <Text style={styles.rewardText}>Recompensa: +{extraMission.xpReward} XP • Falha: -{extraMission.xpPenalty} XP (mínimo 0)</Text>
+              <TouchableOpacity style={styles.completeBtn} onPress={handleCompleteExtraMission}>
+                <Text style={styles.completeBtnText}>Concluir Missão Extra</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      )}
+      {extraMission?.status === "completed" && (
+        <View style={styles.resultBox}><Text style={styles.doneLabel}>✓ Missão Extra concluída hoje</Text></View>
+      )}
+      {extraMission?.status === "expired" && (
+        <View style={styles.resultBox}><Text style={styles.warningText}>Missão Extra expirada. A penalidade já foi resolvida.</Text></View>
+      )}
 
       <View style={styles.workoutBox}>
         <Text style={styles.sectionLabel}>CATÁLOGO DE TREINOS • {getHunterRankTitle(player.nivel)}</Text>
-        <Text style={styles.mutedText}>Escolha o contexto e equipamento. Exercícios recentes são evitados quando há alternativas.</Text>
+        <Text style={styles.mutedText}>Escolha contexto e equipamento. Exercícios recentes são evitados quando há alternativas.</Text>
         <View style={styles.optionsRow}>
           {CONTEXT_OPTIONS.map((option) => (
             <TouchableOpacity key={option.value} style={[styles.filterChip, context === option.value && styles.filterChipActive]} onPress={() => setContext(option.value)}>
@@ -135,8 +184,8 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
             {workout.exercicios.map(({ exercicio, series, repeticoes, duracaoSegundos, descansoSegundos }) => (
               <View key={exercicio.id} style={styles.exerciseCard}>
                 <Text style={styles.questTitle}>{exercicio.nome}</Text>
-                <Text style={styles.questMeta}>{exercicio.grupoMuscular} • {exercicio.equipamento.replaceAll("_", " ")} • Rank {exercicio.rankMinimo}+</Text>
-                <Text style={styles.questDesc}>{duracaoSegundos ? `${Math.floor(duracaoSegundos / 60)} min${duracaoSegundos % 60 ? ` ${duracaoSegundos % 60}s` : ""}` : `${series} séries × ${repeticoes} repetições`} • descanso {descansoSegundos}s</Text>
+                <Text style={styles.questMeta}>{exercicio.grupoMuscular} • {exercicio.equipamento.replace(/_/g, " ")} • Rank {exercicio.rankMinimo}+</Text>
+                <Text style={styles.questDesc}>{duracaoSegundos ? `${Math.floor(duracaoSegundos / 60)} min` : `${series} séries × ${repeticoes} repetições`} • descanso {descansoSegundos}s</Text>
                 <Text style={styles.questDesc}>{exercicio.descricao}</Text>
               </View>
             ))}
@@ -155,7 +204,6 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
             </TouchableOpacity>
           )}
         </View>
-
         {player.desafioInstantaneoAtivo ? (
           <View style={styles.cardHighlight}>
             <Text style={styles.questTitle}>{player.desafioInstantaneoAtivo.titulo}</Text>
@@ -197,6 +245,11 @@ const styles = StyleSheet.create({
   headerRow: { gap: 4 },
   title: { color: "#FFFFFF", fontSize: 18, fontWeight: "800", letterSpacing: 1 },
   levelBadge: { color: "#38BDF8", fontSize: 13, fontWeight: "700" },
+  extraMissionBox: { backgroundColor: "#172554", borderColor: "#FBBF24", borderWidth: 2, borderRadius: 10, padding: 13, gap: 7 },
+  missionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  missionTimer: { color: "#FBBF24", fontSize: 15, fontWeight: "900" },
+  minimizeText: { color: "#BAE6FD", fontSize: 12, fontWeight: "700" },
+  resultBox: { backgroundColor: "#111827", borderColor: "#334155", borderWidth: 1, borderRadius: 8, padding: 10 },
   workoutBox: { backgroundColor: "#0F172A", borderColor: "#00E5FF", borderWidth: 1, borderRadius: 10, padding: 12, gap: 9 },
   optionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filterChip: { backgroundColor: "#111827", borderColor: "#334155", borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16 },
@@ -206,7 +259,6 @@ const styles = StyleSheet.create({
   generateBtn: { backgroundColor: "#0891B2", paddingVertical: 10, borderRadius: 7, alignItems: "center" },
   workoutList: { gap: 7 },
   exerciseCard: { backgroundColor: "#111827", borderColor: "#334155", borderWidth: 1, borderRadius: 8, padding: 10, gap: 4 },
-  warningText: { color: "#FBBF24", fontSize: 12 },
   instantBox: { backgroundColor: "#1E1B4B", borderColor: "#6366F1", borderWidth: 1, borderRadius: 10, padding: 12, gap: 8 },
   instantTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   sectionLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "700", letterSpacing: 0.6 },
@@ -222,6 +274,7 @@ const styles = StyleSheet.create({
   questMeta: { color: "#93C5FD", fontSize: 13, fontWeight: "600" },
   questDesc: { color: "#9CA3AF", fontSize: 12 },
   mutedText: { color: "#9CA3AF", fontSize: 12 },
+  warningText: { color: "#FBBF24", fontSize: 12 },
   doneLabel: { color: "#34D399", fontSize: 12, fontWeight: "800", marginTop: 4 },
   completeBtn: { backgroundColor: "#2563EB", paddingVertical: 8, borderRadius: 6, alignItems: "center", marginTop: 4 },
   completeBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
