@@ -23,29 +23,34 @@ export function RegionalRankingPanel({
   onChangeRegion,
 }: RegionalRankingPanelProps) {
   const [entries, setEntries] = useState<RankingEntry[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [isLoadingRanking, setIsLoadingRanking] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const carregarRanking = useCallback(async () => {
     const currentRequestId = ++requestId.current;
-    setLoading(true);
+    setIsLoadingRanking(true);
     setErro(null);
+    setEntries([]);
+
     try {
-      await syncRegionalRankingEntry(uid, player, nomeUsuario);
+      // Uma falha ao publicar a própria entrada não deve esconder os demais
+      // jogadores: ainda tentamos carregar a coleção pública autenticada.
+      try {
+        await syncRegionalRankingEntry(uid, player, nomeUsuario);
+      } catch (syncError) {
+        console.warn("[RegionalRankingPanel] Não foi possível sincronizar o jogador:", syncError);
+      }
+
       const lista = await fetchRegionalRanking(player.regiao);
       if (currentRequestId !== requestId.current) return;
-
       setEntries(lista);
-      if (lista.length === 0) {
-        setErro("Ranking indisponível ou sem registros nesta região.");
-      }
-    } catch (e: unknown) {
+    } catch (error: unknown) {
       if (currentRequestId !== requestId.current) return;
-      setErro(e instanceof Error ? e.message : "Erro ao carregar ranking regional.");
+      setErro(error instanceof Error ? error.message : "Erro ao carregar ranking regional.");
     } finally {
       if (currentRequestId === requestId.current) {
-        setLoading(false);
+        setIsLoadingRanking(false);
       }
     }
   }, [uid, nomeUsuario, player]);
@@ -62,11 +67,11 @@ export function RegionalRankingPanel({
       <View style={styles.headerRow}>
         <Text style={styles.title}>RANKING REGIONAL</Text>
         <TouchableOpacity
-          style={[styles.refreshBtn, loading && styles.disabledBtn]}
+          style={[styles.refreshBtn, isLoadingRanking && styles.disabledBtn]}
           onPress={carregarRanking}
-          disabled={loading}
+          disabled={isLoadingRanking}
         >
-          <Text style={styles.refreshText}>{loading ? "Sincronizando..." : "Atualizar"}</Text>
+          <Text style={styles.refreshText}>{isLoadingRanking ? "Sincronizando..." : "Atualizar"}</Text>
         </TouchableOpacity>
       </View>
 
@@ -86,7 +91,7 @@ export function RegionalRankingPanel({
         })}
       </View>
 
-      {loading ? (
+      {isLoadingRanking ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#38BDF8" />
           <Text style={styles.mutedText}>Sincronizando classificação regional...</Text>
