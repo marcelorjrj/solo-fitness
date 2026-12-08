@@ -7,11 +7,11 @@ import {
   getTodayKey,
   PlayerRPGState,
 } from "./rpgSystem";
+import { PlayerWithExtraMission, reconcileExtraDailyMission } from "./extraDailyMission";
 
 const PLAYER_CACHE_PREFIX = "@solo-fitness/player/";
 const FIRESTORE_TIMEOUT_MS = 10_000;
 const saveQueues = new Map<string, Promise<void>>();
-
 type PlayerStateWithExerciseHistory = PlayerRPGState & { recentExerciseIds: string[] };
 
 function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
@@ -37,10 +37,7 @@ function sanitizeForFirestore(value: unknown): unknown {
   return value;
 }
 
-function getPlayerCacheKey(uid: string): string {
-  return `${PLAYER_CACHE_PREFIX}${uid}`;
-}
-
+function getPlayerCacheKey(uid: string): string { return `${PLAYER_CACHE_PREFIX}${uid}`; }
 function isPlayerState(value: unknown): value is Partial<PlayerRPGState> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -89,6 +86,21 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
   const recentExerciseIds = Array.isArray(rawRecentIds)
     ? [...new Set(rawRecentIds.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(-20)
     : [];
+  const rawMission = (raw as PlayerWithExtraMission).extraDailyMission;
+  const defaultMission: NonNullable<PlayerWithExtraMission["extraDailyMission"]> = {
+    id: "", titulo: "", descricao: "", metaTexto: "", kind: "consistencia",
+    dateKey: "", createdAt: 0, expiresAt: 0, status: "none", xpReward: 0, xpPenalty: 0,
+  };
+  const validStatuses = ["active", "completed", "expired", "none"] as const;
+  const extraDailyMission = rawMission && typeof rawMission === "object" ? {
+    ...defaultMission,
+    ...rawMission,
+    id: typeof rawMission.id === "string" ? rawMission.id : "",
+    dateKey: typeof rawMission.dateKey === "string" ? rawMission.dateKey : "",
+    createdAt: Number.isFinite(rawMission.createdAt) ? rawMission.createdAt : 0,
+    expiresAt: Number.isFinite(rawMission.expiresAt) ? rawMission.expiresAt : 0,
+    status: validStatuses.includes(rawMission.status) ? rawMission.status : "none",
+  } : defaultMission;
 
   return {
     ...fallback,
@@ -101,13 +113,12 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
     aparencia: { ...fallback.aparencia, ...(raw.aparencia || {}) },
     equipados: { ...fallback.equipados, ...(raw.equipados || {}) },
     inventario: Array.isArray(raw.inventario) ? raw.inventario : fallback.inventario,
-    desafiosDiarios:
-      Array.isArray(raw.desafiosDiarios) && raw.desafiosDiarios.length > 0
-        ? raw.desafiosDiarios
-        : generateDailyQuests(raw.nivel || 1),
+    desafiosDiarios: Array.isArray(raw.desafiosDiarios) && raw.desafiosDiarios.length > 0
+      ? raw.desafiosDiarios : generateDailyQuests(raw.nivel || 1),
     desafioInstantaneoAtivo: raw.desafioInstantaneoAtivo ?? null,
     ultimoResetDiario: raw.ultimoResetDiario || getTodayKey(),
     recentExerciseIds,
+    extraDailyMission,
   } as PlayerStateWithExerciseHistory;
 }
 
@@ -117,31 +128,29 @@ export async function loadAndSyncPlayerState(
 ): Promise<{ state: PlayerRPGState; mensagemSistema: string | null }> {
   const ref = doc(db, "users", uid);
   try {
-    const snap = await withTimeout(
-      getDoc(ref),
-      "A conexão com o servidor demorou demais. O progresso local será usado."
-    );
+    const snap = await withTimeout(getDoc(ref), "A conexão com o servidor demorou demais. O progresso local será usado.");
     const cloudState = snap.exists() ? snap.data()?.rpg : null;
-    let baseState: PlayerRPGState;
-    if (isPlayerState(cloudState)) {
-      baseState = normalizePlayerState(cloudState, regiaoPadrao);
-    } else {
-      baseState = (await readCachedPlayerState(uid)) || createInitialPlayerState(regiaoPadrao);
-    }
-    const { nextState, mensagemSistema } = applyDailyPenaltyIfNeeded(baseState);
+    const baseState = isPlayerState(cloudState)
+      ? normalizePlayerState(cloudState, regiaoPadrao)
+      : (await readCachedPlayerState(uid)) || createInitialPlayerState(regiaoPadrao);
+    const daily = applyDailyPenaltyIfNeeded(baseState);
+    const mission = reconcileExtraDailyMission(daily.nextState as PlayerWithExtraMission);
+    const nextState = mission.state as PlayerRPGState;
     await cachePlayerState(uid, nextState);
-    if (!isPlayerState(cloudState) || nextState.ultimoResetDiario !== baseState.ultimoResetDiario) {
+
+    if (!isPlayerState(cloudState) || daily.nextState.ultimoResetDiario !== baseState.ultimoResetDiario || mission.changed) {
       await withTimeout(
         setDoc(ref, { rpg: sanitizeForFirestore(nextState) }, { merge: true }),
-        "O servidor não respondeu ao salvar o progresso inicial."
+        "O servidor não respondeu ao salvar o estado diário."
       );
     }
-    return { state: nextState, mensagemSistema };
+    return { state: nextState, mensagemSistema: mission.message || daily.mensagemSistema };
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
     console.warn("[playerPersistence] Falha ao carregar/sincronizar:", code || error);
     const cachedState = await readCachedPlayerState(uid);
-    const fallback = cachedState ? normalizePlayerState(cachedState, regiaoPadrao) : createInitialPlayerState(regiaoPadrao);
+    const fallbackBase = cachedState ? normalizePlayerState(cachedState, regiaoPadrao) : createInitialPlayerState(regiaoPadrao);
+    const fallback = reconcileExtraDailyMission(fallbackBase as PlayerWithExtraMission).state as PlayerRPGState;
     const detail = error instanceof Error ? error.message : "Sem conexão ou erro de permissão da nuvem.";
     return {
       state: fallback,
