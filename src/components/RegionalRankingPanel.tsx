@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
 import { PlayerRPGState } from "../services/rpgSystem";
 import {
@@ -25,30 +25,35 @@ export function RegionalRankingPanel({
   const [entries, setEntries] = useState<RankingEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const carregarRanking = useCallback(async () => {
+    const currentRequestId = ++requestId.current;
     setLoading(true);
     setErro(null);
     try {
       await syncRegionalRankingEntry(uid, player, nomeUsuario);
       const lista = await fetchRegionalRanking(player.regiao);
+      if (currentRequestId !== requestId.current) return;
+
       setEntries(lista);
       if (lista.length === 0) {
         setErro("Ranking indisponível ou sem registros nesta região.");
       }
     } catch (e: unknown) {
+      if (currentRequestId !== requestId.current) return;
       setErro(e instanceof Error ? e.message : "Erro ao carregar ranking regional.");
     } finally {
-      setLoading(false);
+      if (currentRequestId === requestId.current) {
+        setLoading(false);
+      }
     }
   }, [uid, nomeUsuario, player]);
 
   useEffect(() => {
-    let active = true;
-    if (!active) return;
     void carregarRanking();
     return () => {
-      active = false;
+      requestId.current += 1;
     };
   }, [carregarRanking]);
 

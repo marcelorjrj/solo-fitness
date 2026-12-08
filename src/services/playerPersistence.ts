@@ -33,7 +33,9 @@ function sanitizeForFirestore(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeForFirestore);
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, nested]) => [key, sanitizeForFirestore(nested)])
+      Object.entries(value)
+        .filter(([, nested]) => nested !== undefined)
+        .map(([key, nested]) => [key, sanitizeForFirestore(nested)])
     );
   }
   return value;
