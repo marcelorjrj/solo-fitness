@@ -17,8 +17,8 @@ export interface RankingEntry {
   xp: number;
   rankTitle: string;
   updatedAt: number;
-  poderTotal?: number;
-  nomeExibicao?: string;
+  poderTotal: number;
+  nomeExibicao: string;
 }
 
 export const REGIOES_DISPONIVEIS = [
@@ -73,7 +73,7 @@ export async function syncRegionalRankingEntry(
     const poderTotal = efetivos.forca + efetivos.agilidade + efetivos.resistencia + efetivos.vitalidade;
     const name = nomeExibicao?.trim() || `Caçador #${uid.slice(0, 6)}`;
 
-    const entry: RankingEntry = sanitizeRankingEntry({
+    const entry = sanitizeRankingEntry({
       uid,
       nome: name,
       nomeExibicao: name,
@@ -81,14 +81,16 @@ export async function syncRegionalRankingEntry(
       nivel: state.nivel,
       xp: state.xp,
       rankTitle: getHunterRankTitle(state.nivel),
-      updatedAt: Date.now(),
       poderTotal,
+      updatedAt: Date.now(),
     });
 
+    // O perfil continua sendo privado ao próprio jogador; a coleção separada é
+    // a fonte de leitura do ranking para qualquer usuário autenticado.
     await withRankingTimeout(
       Promise.all([
         setDoc(doc(db, "users", uid), { rankingEntry: entry }, { merge: true }),
-        setDoc(doc(db, "regional_rankings", uid), entry, { merge: true }),
+        setDoc(doc(db, "regionalRanking", uid), entry, { merge: true }),
       ]).then(() => undefined),
       "O ranking regional excedeu 10 segundos para sincronizar."
     );
@@ -105,9 +107,9 @@ export async function fetchRegionalRanking(
   maxResultados = 20
 ): Promise<RankingEntry[]> {
   try {
-    // Filtra pelo campo regiao; ordenação é feita no cliente para não exigir índice composto.
+    // A ordenação acontece no cliente para evitar índice composto no Firestore.
     const rankingQuery = query(
-      collection(db, "regional_rankings"),
+      collection(db, "regionalRanking"),
       where("regiao", "==", regiao)
     );
     const snapshot = await withRankingTimeout(
@@ -118,24 +120,35 @@ export async function fetchRegionalRanking(
     return snapshot.docs
       .map((snapshotDoc) => {
         const data = snapshotDoc.data();
-        return {
+        const nivel = typeof data.nivel === "number" ? data.nivel : 1;
+        const nome = typeof data.nome === "string"
+          ? data.nome
+          : typeof data.nomeExibicao === "string" ? data.nomeExibicao : "Caçador";
+
+        return sanitizeRankingEntry({
           uid: typeof data.uid === "string" ? data.uid : snapshotDoc.id,
-          nome: typeof data.nome === "string" ? data.nome : (typeof data.nomeExibicao === "string" ? data.nomeExibicao : "Caçador"),
-          nomeExibicao: typeof data.nomeExibicao === "string" ? data.nomeExibicao : (typeof data.nome === "string" ? data.nome : undefined),
+          nome,
+          nomeExibicao: typeof data.nomeExibicao === "string" ? data.nomeExibicao : nome,
           regiao: typeof data.regiao === "string" ? data.regiao : regiao,
-          nivel: typeof data.nivel === "number" ? data.nivel : 1,
+          nivel,
           xp: typeof data.xp === "number" ? data.xp : 0,
-          rankTitle: typeof data.rankTitle === "string" ? data.rankTitle : getHunterRankTitle(typeof data.nivel === "number" ? data.nivel : 1),
+          rankTitle: typeof data.rankTitle === "string" ? data.rankTitle : getHunterRankTitle(nivel),
           updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : 0,
           poderTotal: typeof data.poderTotal === "number" ? data.poderTotal : 0,
-        };
+        });
       })
-      .sort((a, b) => b.nivel - a.nivel || b.xp - a.xp || (b.poderTotal || 0) - (a.poderTotal || 0))
-      .slice(0, maxResultados);
+      .sort((a, b) =>
+        b.nivel - a.nivel ||
+        b.xp - a.xp ||
+        b.poderTotal - a.poderTotal ||
+        b.updatedAt - a.updatedAt ||
+        a.uid.localeCompare(b.uid)
+      )
+      .slice(0, Math.max(0, maxResultados));
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
     console.error("[regionalRanking] Falha ao buscar ranking:", code || error);
-    return [];
+    throw error;
   } finally {
     console.info("[regionalRanking] fetchRegionalRanking finalizado:", regiao);
   }
