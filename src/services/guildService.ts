@@ -37,31 +37,16 @@ function sanitizeMembership(value: unknown): GuildMembership | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Partial<GuildMembership>;
   if (typeof item.guildId !== "string" || typeof item.guildNome !== "string" || typeof item.guildRegiao !== "string") return null;
-  return {
-    guildId: item.guildId,
-    guildNome: item.guildNome,
-    guildRegiao: item.guildRegiao,
-    guildJoinedAt: Number.isFinite(item.guildJoinedAt) ? Number(item.guildJoinedAt) : 0,
-  };
+  return { guildId: item.guildId, guildNome: item.guildNome, guildRegiao: item.guildRegiao, guildJoinedAt: Number.isFinite(item.guildJoinedAt) ? Number(item.guildJoinedAt) : 0 };
 }
-
 function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), REQUEST_TIMEOUT_MS);
-    promise.then((value) => { clearTimeout(timer); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); });
-  });
+  return new Promise<T>((resolve, reject) => { const timer = setTimeout(() => reject(new Error(message)), REQUEST_TIMEOUT_MS); promise.then((value) => { clearTimeout(timer); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); }); });
 }
 
 export async function readCachedGuildMembership(uid: string): Promise<GuildMembership | null> {
-  try {
-    const value = await AsyncStorage.getItem(`${CACHE_PREFIX}${uid}`);
-    return value ? sanitizeMembership(JSON.parse(value)) : null;
-  } catch (error) {
-    console.warn("[guildService] Falha ao ler cache local:", error);
-    return null;
-  }
+  try { const value = await AsyncStorage.getItem(`${CACHE_PREFIX}${uid}`); return value ? sanitizeMembership(JSON.parse(value)) : null; }
+  catch (error) { console.warn("[guildService] Falha ao ler cache local:", error); return null; }
 }
-
 export async function loadGuildMembership(uid: string): Promise<GuildMembership | null> {
   const cached = await readCachedGuildMembership(uid);
   try {
@@ -69,33 +54,30 @@ export async function loadGuildMembership(uid: string): Promise<GuildMembership 
     const membership = snapshot.exists() ? sanitizeMembership(snapshot.data()?.guildMembership) : null;
     await AsyncStorage.setItem(`${CACHE_PREFIX}${uid}`, JSON.stringify(membership));
     return membership;
-  } catch (error) {
-    console.warn("[guildService] Usando vínculo local após falha de leitura:", error);
-    return cached;
-  }
+  } catch (error) { console.warn("[guildService] Usando vínculo local após falha de leitura:", error); return cached; }
 }
 
-/** Writes only the authenticated player's own user document, permitted by existing Firestore rules. */
+/** Writes only the authenticated player's own user and regional-ranking documents. */
 export async function saveGuildMembership(uid: string, membership: GuildMembership | null): Promise<void> {
   const clean = sanitizeMembership(membership);
   try {
-    // Cache first so the UI can recover gracefully if the network is unavailable.
     await AsyncStorage.setItem(`${CACHE_PREFIX}${uid}`, JSON.stringify(clean));
-    await withTimeout(
-      setDoc(doc(db, "users", uid), { guildMembership: clean }, { merge: true }),
-      "O salvamento da guilda demorou demais. O vínculo foi mantido neste dispositivo. Tente sincronizar novamente.",
-    );
-  } catch (error) {
-    console.warn("[guildService] Falha ao salvar vínculo da guilda:", error);
-    throw error;
-  }
+    await withTimeout(setDoc(doc(db, "users", uid), { guildMembership: clean }, { merge: true }), "O salvamento da guilda demorou demais. O vínculo foi mantido neste dispositivo. Tente sincronizar novamente.");
+    // Publish only guild metadata on the player's own ranking record; never read/write another user's private profile.
+    try {
+      const rankingRef = doc(db, "regionalRanking", uid);
+      const rankingSnapshot = await withTimeout(getDoc(rankingRef), "A leitura do ranking para atualizar a guilda demorou demais.");
+      if (rankingSnapshot.exists()) {
+        await withTimeout(setDoc(rankingRef, { uid, guildId: clean?.guildId ?? null, guildName: clean?.guildNome ?? null, guildRegiao: clean?.guildRegiao ?? null }, { merge: true }), "A publicação da guilda no ranking demorou demais.");
+      }
+    } catch (rankingError) {
+      // Guild membership is already saved in the user's own profile. The ranking sync will publish this data later.
+      console.warn("[guildService] Vínculo salvo; metadados do ranking serão sincronizados depois:", rankingError);
+    }
+  } catch (error) { console.warn("[guildService] Falha ao salvar vínculo da guilda:", error); throw error; }
+  finally { console.info("[guildService] saveGuildMembership finalizado:", uid); }
 }
 
 export function createGuildMembership(guild: Guild, now = Date.now()): GuildMembership {
-  return {
-    guildId: guild.guildId,
-    guildNome: guild.nome,
-    guildRegiao: guild.regiao,
-    guildJoinedAt: now,
-  };
+  return { guildId: guild.guildId, guildNome: guild.nome, guildRegiao: guild.regiao, guildJoinedAt: now };
 }
