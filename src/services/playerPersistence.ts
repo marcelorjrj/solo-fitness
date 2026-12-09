@@ -4,6 +4,7 @@ import { db } from "../firebaseConfig";
 import { applyDailyPenaltyIfNeeded, generateDailyQuests, getTodayKey, PlayerRPGState } from "./rpgSystem";
 import { PlayerWithExtraMission, reconcileExtraDailyMission } from "./extraDailyMission";
 import { FreeWorkoutProgress, FreeWorkoutSession, FreeWorkoutTemplate, PlayerWithFreeWorkouts } from "./freeWorkout";
+import { PlayerWithRuns, RunProgress, RunSession, RUN_COMPLETED_IDS_LIMIT, RUN_HISTORY_LIMIT } from "./running";
 
 const PLAYER_CACHE_PREFIX = "@solo-fitness/player/";
 const FIRESTORE_TIMEOUT_MS = 10_000;
@@ -35,22 +36,26 @@ async function cachePlayerState(uid: string, state: PlayerRPGState): Promise<voi
 }
 export function createInitialPlayerState(regiao = "RJ - Teresópolis"): PlayerRPGState {
   const nivelInicial = 1;
-  return { regiao, nivel: nivelInicial, xp: 0, moedas: 100, stats: { forca: 10, agilidade: 10, resistencia: 10, vitalidade: 10 }, aparencia: { corPele: "#E0AC69", cabelo: "preto", aura: "nenhuma" }, equipados: { cabeca: null, torso: null, maos: null, pernas: null, acessorio: null }, inventario: [], ultimoResetDiario: getTodayKey(), desafiosDiarios: generateDailyQuests(nivelInicial), desafioInstantaneoAtivo: null, recentExerciseIds: [], freeWorkoutHistory: [], freeWorkoutTemplates: [], freeWorkoutProgress: { dateKey: "", xpEarned: 0, completedSessionIds: [] } } as PlayerStateWithExerciseHistory;
+  return { regiao, nivel: nivelInicial, xp: 0, moedas: 100, stats: { forca: 10, agilidade: 10, resistencia: 10, vitalidade: 10 }, aparencia: { corPele: "#E0AC69", cabelo: "preto", aura: "nenhuma" }, equipados: { cabeca: null, torso: null, maos: null, pernas: null, acessorio: null }, inventario: [], ultimoResetDiario: getTodayKey(), desafiosDiarios: generateDailyQuests(nivelInicial), desafioInstantaneoAtivo: null, recentExerciseIds: [] };
 }
 
 function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string): PlayerRPGState {
   const fallback = createInitialPlayerState(raw.regiao || regiaoPadrao);
-  const rawExtended = raw as Partial<PlayerWithFreeWorkouts> & Partial<PlayerWithExtraMission>;
+  const rawExtended = raw as Partial<PlayerWithFreeWorkouts> & Partial<PlayerWithExtraMission> & Partial<PlayerWithRuns>;
   const rawRecentIds = (raw as Partial<PlayerStateWithExerciseHistory>).recentExerciseIds;
   const recentExerciseIds = Array.isArray(rawRecentIds) ? [...new Set(rawRecentIds.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(-20) : [];
   const rawMission = rawExtended.extraDailyMission;
   const defaultMission: NonNullable<PlayerWithExtraMission["extraDailyMission"]> = { id: "", titulo: "", descricao: "", metaTexto: "", kind: "consistencia", dateKey: "", createdAt: 0, expiresAt: 0, status: "none", xpReward: 0, xpPenalty: 0 };
   const validStatuses = ["active", "completed", "expired", "none"] as const;
-  const extraDailyMission = rawMission && typeof rawMission === "object" ? { ...defaultMission, ...rawMission, id: typeof rawMission.id === "string" ? rawMission.id : "", dateKey: typeof rawMission.dateKey === "string" ? rawMission.dateKey : "", createdAt: Number.isFinite(rawMission.createdAt) ? rawMission.createdAt : 0, expiresAt: Number.isFinite(rawMission.expiresAt) ? rawMission.expiresAt : 0, status: validStatuses.includes(rawMission.status) ? rawMission.status : "none" } : defaultMission;
-  const history = Array.isArray(rawExtended.freeWorkoutHistory) ? rawExtended.freeWorkoutHistory.filter((item): item is FreeWorkoutSession => Boolean(item && typeof item.id === "string" && typeof item.completedAt === "number" && Array.isArray(item.exercises))).slice(0, 20) : [];
-  const templates = Array.isArray(rawExtended.freeWorkoutTemplates) ? rawExtended.freeWorkoutTemplates.filter((item): item is FreeWorkoutTemplate => Boolean(item && typeof item.id === "string" && typeof item.name === "string" && Array.isArray(item.exerciseIds))).slice(0, 10) : [];
+  const extraDailyMission = rawMission && typeof rawMission === "object" ? { ...defaultMission, ...rawMission, id: typeof rawMission.id === "string" ? rawMission.id : "", dateKey: typeof rawMission.dateKey === "string" ? rawMission.dateKey : "", status: validStatuses.includes(rawMission.status) ? rawMission.status : "none" } : defaultMission;
+  const history = Array.isArray(rawExtended.freeWorkoutHistory) ? rawExtended.freeWorkoutHistory.filter((item): item is FreeWorkoutSession => Boolean(item && typeof item.id === "string" && Array.isArray(item.exercises))).slice(0, 20) : [];
+  const templates = Array.isArray(rawExtended.freeWorkoutTemplates) ? rawExtended.freeWorkoutTemplates.filter((item): item is FreeWorkoutTemplate => Boolean(item && typeof item.id === "string" && Array.isArray(item.exerciseIds))).slice(0, 10) : [];
   const rawProgress = rawExtended.freeWorkoutProgress;
-  const progress: FreeWorkoutProgress = rawProgress && typeof rawProgress.dateKey === "string" ? { dateKey: rawProgress.dateKey, xpEarned: Math.max(0, Math.min(60, Number(rawProgress.xpEarned) || 0)), completedSessionIds: Array.isArray(rawProgress.completedSessionIds) ? [...new Set(rawProgress.completedSessionIds.filter((id): id is string => typeof id === "string"))].slice(-50) : [] } : { dateKey: "", xpEarned: 0, completedSessionIds: [] };
+  const progress: FreeWorkoutProgress = rawProgress && typeof rawProgress.dateKey === "string" ? { dateKey: rawProgress.dateKey, xpEarned: Math.max(0, Math.min(60, Number(rawProgress.xpEarned) || 0)), completedSessionIds: Array.isArray(rawProgress.completedSessionIds) ? rawProgress.completedSessionIds.filter((id): id is string => typeof id === "string").slice(-50) : [] } : { dateKey: "", xpEarned: 0, completedSessionIds: [] };
+  const runHistory = Array.isArray(rawExtended.runHistory) ? rawExtended.runHistory.filter((run): run is RunSession => Boolean(run && typeof run.id === "string" && Number.isFinite(run.distanceKm) && Number.isFinite(run.durationSeconds) && Number.isFinite(run.completedAt))).slice(0, RUN_HISTORY_LIMIT).map((run) => ({ ...run, source: run.source === "gps" ? "gps" : "manual", missionStatus: typeof run.missionStatus === "string" ? run.missionStatus : "Sem missão concluída" })) : [];
+  const rawRunProgress = rawExtended.runProgress;
+  const runProgress: RunProgress = rawRunProgress && typeof rawRunProgress.dateKey === "string" ? { dateKey: rawRunProgress.dateKey, xpEarned: Math.max(0, Math.min(80, Number(rawRunProgress.xpEarned) || 0)), completedSessionIds: Array.isArray(rawRunProgress.completedSessionIds) ? [...new Set(rawRunProgress.completedSessionIds.filter((id): id is string => typeof id === "string"))].slice(-RUN_COMPLETED_IDS_LIMIT) : [] } : { dateKey: "", xpEarned: 0, completedSessionIds: [] };
+  const totalRunKm = Number.isFinite(rawExtended.totalRunKm) ? Math.max(0, Number(rawExtended.totalRunKm)) : runHistory.reduce((total, run) => total + run.distanceKm, 0);
   return {
     ...fallback, ...raw,
     regiao: typeof raw.regiao === "string" ? raw.regiao : fallback.regiao,
@@ -63,7 +68,8 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
     desafioInstantaneoAtivo: raw.desafioInstantaneoAtivo ?? null,
     ultimoResetDiario: raw.ultimoResetDiario || getTodayKey(), recentExerciseIds, extraDailyMission,
     freeWorkoutHistory: history, freeWorkoutTemplates: templates, freeWorkoutProgress: progress,
-  } as PlayerWithFreeWorkouts;
+    totalRunKm, runHistory, runProgress,
+  } as PlayerWithRuns & PlayerWithFreeWorkouts & PlayerWithExtraMission;
 }
 
 export async function loadAndSyncPlayerState(uid: string, regiaoPadrao = "RJ - Teresópolis"): Promise<{ state: PlayerRPGState; mensagemSistema: string | null }> {
@@ -76,7 +82,7 @@ export async function loadAndSyncPlayerState(uid: string, regiaoPadrao = "RJ - T
     const mission = reconcileExtraDailyMission(daily.nextState as PlayerWithExtraMission);
     const nextState = mission.state as PlayerRPGState;
     await cachePlayerState(uid, nextState);
-    if (!isPlayerState(cloudState) || daily.nextState.ultimoResetDiario !== baseState.ultimoResetDiario || mission.changed) await withTimeout(setDoc(ref, { rpg: sanitizeForFirestore(nextState) }, { merge: true }), "O servidor não respondeu ao salvar o estado diário.");
+    if (!isPlayerState(cloudState) || daily.nextState.ultimoResetDiario !== baseState.ultimoResetDiario || mission.changed) await withTimeout(setDoc(ref, { rpg: sanitizeForFirestore(nextState) }, { merge: true }), "Falha ao sincronizar a ficha inicial.");
     return { state: nextState, mensagemSistema: mission.message || daily.mensagemSistema };
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
@@ -94,7 +100,7 @@ export async function savePlayerState(uid: string, state: PlayerRPGState): Promi
     const ref = doc(db, "users", uid);
     const previousSave = saveQueues.get(uid) ?? Promise.resolve();
     const sanitizedState = sanitizeForFirestore(state) as PlayerRPGState;
-    const currentSave = previousSave.catch(() => undefined).then(() => withTimeout(setDoc(ref, { rpg: sanitizedState }, { merge: true }), "O salvamento na nuvem excedeu 10 segundos. Seu progresso está salvo neste dispositivo.")).catch((error: unknown) => { const code = error && typeof error === "object" && "code" in error ? String(error.code) : ""; console.error("[playerPersistence] Falha ao salvar:", code || error); throw error; });
+    const currentSave = previousSave.catch(() => undefined).then(() => withTimeout(setDoc(ref, { rpg: sanitizedState }, { merge: true }), "O salvamento na nuvem excedeu 10 segundos. Seu progresso local permanece salvo."));
     saveQueues.set(uid, currentSave); await currentSave;
   } finally { console.info("[playerPersistence] savePlayerState finalizado:", uid); }
 }
