@@ -1,0 +1,17 @@
+export interface PlayerRPGState {
+  regiao: string;
+  nivel: number;
+  xp: number;
+  moedas: number;
+  stats: Record<StatType, number>;
+  aparencia: PlayerAppearance;
+  equipados: Partial<Record<EquipmentSlot, RPGItem | null>>;
+  inventario: RPGItem[];
+  ultimoResetDiario: string;
+  desafiosDiarios: Quest[];
+  desafioInstantaneoAtivo: Quest | null;
+  recentExerciseIds?: string[];
+  freeWorkoutHistory?: import("./freeWorkout").FreeWorkoutSession[];
+  freeWorkoutTemplates?: import("./freeWorkout").FreeWorkoutTemplate[];
+  freeWorkoutProgress?: import("./freeWorkout").FreeWorkoutProgress;
+}
