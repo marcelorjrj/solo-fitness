@@ -11,7 +11,8 @@ import { InventoryMarketPanel } from "../components/InventoryMarketPanel";
 import { RegionalRankingPanel } from "../components/RegionalRankingPanel";
 import { FreeWorkoutPanel } from "../components/FreeWorkoutPanel";
 import { RunningPanel } from "../components/RunningPanel";
-import { completeRun, PlayerWithRuns, RunDraft, RunSession } from "../services/running";
+import { GuildPanel } from "../components/GuildPanel";
+import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
 
 function resolveHunterRankTitle(nivel: number): string { return getRankFromSystem(nivel); }
 function getFirebaseErrorMessage(error: unknown): string {
@@ -23,7 +24,7 @@ function getFirebaseErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível sincronizar com a nuvem.";
 }
 
-type ActiveTab = "status" | "missoes" | "treinoLivre" | "corrida" | "inventario" | "ranking";
+type ActiveTab = "status" | "missoes" | "treinoLivre" | "corrida" | "guilda" | "inventario" | "ranking";
 
 export function SoloRpgScreen() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -107,7 +108,7 @@ export function SoloRpgScreen() {
   if (loadingState) return <SafeAreaView style={styles.container}><View style={styles.centerBox}><Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text></View></SafeAreaView>;
 
   const tabs: Array<{ key: ActiveTab; label: string }> = [
-    { key: "status", label: "Status" }, { key: "missoes", label: "Missões" }, { key: "treinoLivre", label: "Treino Livre" }, { key: "corrida", label: "Corrida" }, { key: "inventario", label: "Loja & Itens" }, { key: "ranking", label: "Ranking" },
+    { key: "status", label: "Status" }, { key: "missoes", label: "Missões" }, { key: "treinoLivre", label: "Treino Livre" }, { key: "corrida", label: "Corrida" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Loja & Itens" }, { key: "ranking", label: "Ranking" },
   ];
   const runState = player as PlayerWithRuns;
   const runHistory = Array.isArray(runState.runHistory) ? runState.runHistory : [];
@@ -141,6 +142,7 @@ export function SoloRpgScreen() {
         {activeTab === "missoes" && <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
         {activeTab === "treinoLivre" && <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
         {activeTab === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
+        {activeTab === "guilda" && user && <GuildPanel uid={user.uid} regiao={player.regiao} saving={savingState} />}
         {activeTab === "inventario" && <InventoryMarketPanel player={player} onUpdatePlayer={handleInventoryUpdate} />}
         {activeTab === "ranking" && user && <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onChangeRegion={handleChangeRegion} />}
       </View>
