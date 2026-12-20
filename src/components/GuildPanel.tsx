@@ -106,6 +106,16 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
         loadGuildMembership(uid),
         loadPublicProfiles().catch(() => [] as PublicProfile[]),
       ]);
+      // Corrige pedido antigo do master que ficou pendente: aprova sozinho.
+      if (master) {
+        const pendingMine = mine.filter((member) => member.status === "pending");
+        if (pendingMine.length) {
+          await Promise.all(pendingMine.map((member) => approveGuildMember(member).catch(() => undefined)));
+          mine.forEach((member) => {
+            if (member.status === "pending") member.status = "active";
+          });
+        }
+      }
       setGuilds(guildList);
       setMyMemberships(mine);
       setLegacy(legacyMembership);
@@ -154,10 +164,21 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
     setLegacy(guild ? createGuildMembership(guild) : null);
   };
 
-  const handleRequestJoin = (guild: GuildDoc) =>
-    run(async () => {
+  const handleRequestJoin = (guild: GuildDoc) => {
+    // Master não fica aguardando aprovação: entra direto. Se a guilda ainda
+    // não tem dono (ex.: guildas iniciais), ele assume como dono.
+    if (master) {
+      const semDono = !guild.ownerUid;
+      return run(async () => {
+        await setGuildMember(guild.guildId, myProfile, semDono ? "owner" : "aluno");
+        if (semDono) await updateGuild(guild.guildId, { ownerUid: uid });
+        await syncLegacy(guild);
+      }, semDono ? `Você entrou em ${guild.nome} como dono (master).` : `Você entrou em ${guild.nome}.`);
+    }
+    return run(async () => {
       await requestJoinGuild(guild.guildId, myProfile);
     }, `Pedido enviado para ${guild.nome}. O dono ou um professor precisa aprovar.`);
+  };
 
   const handleLeave = (guild: GuildDoc) =>
     run(async () => {
@@ -313,7 +334,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
             <View style={styles.row}>
               {!mine && guild.verificationStatus === "verified" && (
                 <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={() => void handleRequestJoin(guild)}>
-                  <Text style={styles.joinText}>Solicitar entrada</Text>
+                  <Text style={styles.joinText}>{master ? "Entrar (master)" : "Solicitar entrada"}</Text>
                 </TouchableOpacity>
               )}
               {mine?.status === "pending" && (
