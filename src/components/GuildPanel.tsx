@@ -59,6 +59,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const [editPhoto, setEditPhoto] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [joinRequests, setJoinRequests] = useState<Array<{ guild: GuildDoc; member: GuildMember }>>([]);
 
   const myProfile: PublicProfile = useMemo(
     () =>
@@ -116,6 +117,30 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
           });
         }
       }
+      // Pedidos de entrada das guildas onde sou dono/professor (ou master):
+      // aparecem direto na tela, com Aprovar e Recusar, sem abrir a gestão.
+      const staffGuilds = guildList.filter(
+        (guild) =>
+          master ||
+          guild.ownerUid === uid ||
+          mine.some(
+            (member) =>
+              member.guildId === guild.guildId &&
+              member.status === "active" &&
+              (member.role === "owner" || member.role === "professor")
+          )
+      );
+      const requests = (
+        await Promise.all(
+          staffGuilds.map(async (guild) => {
+            const guildMembers = await loadGuildMembers(guild.guildId).catch(() => [] as GuildMember[]);
+            return guildMembers
+              .filter((member) => member.status === "pending")
+              .map((member) => ({ guild, member }));
+          })
+        )
+      ).flat();
+      setJoinRequests(requests);
       setGuilds(guildList);
       setMyMemberships(mine);
       setLegacy(legacyMembership);
@@ -274,6 +299,37 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
           <Text style={styles.muted}>Sem guilda — peça entrada numa abaixo ou crie sua academia.</Text>
         )}
       </View>
+
+      {joinRequests.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>PEDIDOS PARA ENTRAR NA GUILDA • {joinRequests.length}</Text>
+          <Text style={styles.muted}>Dono da guilda e professores podem aprovar ou recusar.</Text>
+          {joinRequests.map(({ guild, member }) => (
+            <View key={`${guild.guildId}_${member.uid}`} style={styles.memberRow}>
+              <View style={styles.memberInfo}>
+                <Text style={styles.body}>{member.displayName}</Text>
+                <Text style={styles.meta}>quer entrar em {guild.nome}</Text>
+              </View>
+              <View style={styles.row}>
+                <TouchableOpacity
+                  style={styles.smallButton}
+                  disabled={updating}
+                  onPress={() => void run(() => approveGuildMember(member), `${member.displayName} entrou em ${guild.nome}.`)}
+                >
+                  <Text style={styles.smallButtonText}>Aprovar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.dangerOutline}
+                  disabled={updating}
+                  onPress={() => void run(() => removeGuildMember(guild.guildId, member.uid), `Pedido de ${member.displayName} recusado.`)}
+                >
+                  <Text style={styles.dangerOutlineText}>Recusar</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
 
       {pendingGuilds.length > 0 && (
         <View style={styles.card}>
@@ -439,11 +495,11 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
                       <Text style={styles.smallButtonText}>Aprovar</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={styles.ghostButton}
+                      style={styles.dangerOutline}
                       disabled={updating}
                       onPress={() => void run(() => removeGuildMember(manageGuild.guildId, member.uid), "Pedido recusado.")}
                     >
-                      <Text style={styles.ghostText}>Recusar</Text>
+                      <Text style={styles.dangerOutlineText}>Recusar</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
