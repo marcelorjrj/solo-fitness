@@ -12,6 +12,14 @@
     },
     "experiments": {
       "baseUrl": "/solo-fitness"
-    }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O Solo Fitness usa sua localização para mostrar o ranking da sua cidade."
+        }
+      ]
+    ]
   }
 }

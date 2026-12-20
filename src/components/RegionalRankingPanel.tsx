@@ -5,26 +5,28 @@ import {
   fetchRegionalRanking,
   getHunterRankTitle,
   RankingEntry,
-  REGIOES_DISPONIVEIS,
   syncRegionalRankingEntry,
 } from "../services/regionalRanking";
+import { detectCurrentRegion } from "../services/geolocation";
 
 interface RegionalRankingPanelProps {
   uid: string;
   nomeUsuario?: string;
   player: PlayerRPGState;
-  onChangeRegion: (novaRegiao: string) => void;
+  onRegionDetected: (novaRegiao: string) => void;
 }
 
 export function RegionalRankingPanel({
   uid,
   nomeUsuario,
   player,
-  onChangeRegion,
+  onRegionDetected,
 }: RegionalRankingPanelProps) {
   const [entries, setEntries] = useState<RankingEntry[]>([]);
   const [isLoadingRanking, setIsLoadingRanking] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [localizando, setLocalizando] = useState(false);
+  const [semLocalizacao, setSemLocalizacao] = useState(false);
   const requestId = useRef(0);
 
   const carregarRanking = useCallback(async () => {
@@ -55,6 +57,23 @@ export function RegionalRankingPanel({
     }
   }, [uid, nomeUsuario, player]);
 
+  const atualizarLocalizacao = useCallback(async () => {
+    setLocalizando(true);
+    const detected = await detectCurrentRegion();
+    setLocalizando(false);
+    if (detected) {
+      setSemLocalizacao(false);
+      if (detected.regiao !== player.regiao) onRegionDetected(detected.regiao);
+    } else {
+      setSemLocalizacao(true);
+    }
+  }, [onRegionDetected, player.regiao]);
+
+  useEffect(() => {
+    void atualizarLocalizacao();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     void carregarRanking();
     return () => {
@@ -75,21 +94,18 @@ export function RegionalRankingPanel({
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.subLabel}>Região selecionada: {player.regiao}</Text>
-      <View style={styles.regionsWrap}>
-        {REGIOES_DISPONIVEIS.map((regiao) => {
-          const ativa = player.regiao === regiao;
-          return (
-            <TouchableOpacity
-              key={regiao}
-              style={[styles.regionChip, ativa && styles.regionChipActive]}
-              onPress={() => onChangeRegion(regiao)}
-            >
-              <Text style={[styles.regionText, ativa && styles.regionTextActive]}>{regiao}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <Text style={styles.subLabel}>
+        {localizando
+          ? "Detectando sua localização…"
+          : semLocalizacao
+            ? `Sem acesso à localização. Mostrando sua última região conhecida: ${player.regiao}`
+            : `Ranking de onde você está: ${player.regiao}`}
+      </Text>
+      {semLocalizacao && (
+        <TouchableOpacity style={styles.locateBtn} onPress={() => void atualizarLocalizacao()} disabled={localizando}>
+          <Text style={styles.locateText}>{localizando ? "Localizando…" : "Usar minha localização"}</Text>
+        </TouchableOpacity>
+      )}
 
       {isLoadingRanking ? (
         <View style={styles.centerBox}>
@@ -135,11 +151,8 @@ const styles = StyleSheet.create({
   disabledBtn: { opacity: 0.55 },
   refreshText: { color: "#38BDF8", fontSize: 12, fontWeight: "700" },
   subLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
-  regionsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  regionChip: { backgroundColor: "#1F2937", borderColor: "#374151", borderWidth: 1, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 },
-  regionChipActive: { backgroundColor: "#1E3A8A", borderColor: "#38BDF8" },
-  regionText: { color: "#D1D5DB", fontSize: 11, fontWeight: "700" },
-  regionTextActive: { color: "#FFFFFF" },
+  locateBtn: { alignSelf: "flex-start", backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  locateText: { color: "#ECFEFF", fontSize: 12, fontWeight: "800" },
   centerBox: { alignItems: "center", gap: 6, paddingVertical: 12 },
   mutedText: { color: "#9CA3AF", fontSize: 12 },
   errorText: { color: "#F87171", fontSize: 12 },

@@ -5,6 +5,7 @@ import { auth } from "../firebaseConfig";
 import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
 import { loadAndSyncPlayerState, readCachedPlayerState, savePlayerState } from "../services/playerPersistence";
 import { syncRegionalRankingEntry } from "../services/regionalRanking";
+import { detectCurrentRegion } from "../services/geolocation";
 import { QuestsPanel } from "../components/QuestsPanel";
 import { PlayerAvatar } from "../components/PlayerAvatar";
 import { InventoryMarketPanel } from "../components/InventoryMarketPanel";
@@ -111,6 +112,20 @@ export function SoloRpgScreen() {
         setPlayer(loaded.state); setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
         void syncRegionalRankingEntry(currentUser.uid, loaded.state, currentUser.displayName || currentUser.email || undefined);
+        // Região vem da geolocalização (não é selecionável): detecta onde a
+        // pessoa está e atualiza ficha, perfil público e ranking se mudou.
+        void detectCurrentRegion().then(async (detected) => {
+          if (!detected || detected.regiao === playerRef.current.regiao) return;
+          const nextState = { ...playerRef.current, regiao: detected.regiao };
+          await persistLocallyAndToCloud(nextState, currentUser, `Região detectada: ${detected.regiao}. Seu ranking agora é o daí.`);
+          void ensurePublicProfile({
+            uid: currentUser.uid,
+            displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+            photoURL: currentUser.photoURL ?? null,
+            regiao: detected.regiao,
+            nivel: nextState.nivel,
+          }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
+        }).catch((geoError) => console.warn("[SoloRpgScreen] Geolocalização indisponível:", geoError));
         void ensurePublicProfile({
           uid: currentUser.uid,
           displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
@@ -156,7 +171,7 @@ export function SoloRpgScreen() {
     }
     return result;
   }, [persistLocallyAndToCloud, user]);
-  const handleChangeRegion = async (novaRegiao: string) => await persistLocallyAndToCloud({ ...playerRef.current, regiao: novaRegiao }, user, `Região alterada para ${novaRegiao}.`);
+  const handleRegionDetected = async (novaRegiao: string) => { if (novaRegiao !== playerRef.current.regiao) await persistLocallyAndToCloud({ ...playerRef.current, regiao: novaRegiao }, user, `Região detectada: ${novaRegiao}.`); };
   const handleManualSave = async () => {
     try { await persistLocallyAndToCloud(playerRef.current, user, "Progresso enviado para o sistema."); }
     catch (error) { setSystemBanner(getFirebaseErrorMessage(error)); }
@@ -291,7 +306,7 @@ export function SoloRpgScreen() {
             {peopleMode === "pessoas" ? (
               <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} />
             ) : (
-              <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onChangeRegion={handleChangeRegion} />
+              <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />
             )}
           </View>
         )}

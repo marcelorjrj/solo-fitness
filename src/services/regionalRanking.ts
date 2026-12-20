@@ -4,7 +4,6 @@ import { GuildMembership } from "./guildService";
 import { getTotalEffectiveStats, PlayerRPGState } from "./rpgSystem";
 
 export interface RankingEntry { uid: string; nome: string; regiao: string; nivel: number; xp: number; rankTitle: string; updatedAt: number; poderTotal: number; nomeExibicao: string; guildId?: string | null; guildName?: string | null; guildRegiao?: string | null; }
-export const REGIOES_DISPONIVEIS = ["RJ - Teresópolis", "RJ - Rio de Janeiro", "RJ - Nova Friburgo", "RJ - Petrópolis", "SP - São Paulo", "MG - Belo Horizonte"];
 export function getHunterRankTitle(nivel: number): string { if (nivel >= 30) return "Rank S"; if (nivel >= 20) return "Rank A"; if (nivel >= 12) return "Rank B"; if (nivel >= 6) return "Rank C"; if (nivel >= 3) return "Rank D"; return "Rank E"; }
 function sanitizeRankingEntry(entry: RankingEntry): RankingEntry { return Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined)) as RankingEntry; }
 const RANKING_TIMEOUT_MS = 10_000;
