@@ -17,7 +17,15 @@ import {
 
 interface Props {
   player: PlayerRPGState;
-  onUpdatePlayer: (state: PlayerRPGState, feedback: { droppedItem: RPGItem | null; leveledUp: boolean; aviso?: string }) => Promise<void> | void;
+  onUpdatePlayer: (
+    state: PlayerRPGState,
+    feedback: {
+      droppedItem: RPGItem | null;
+      leveledUp: boolean;
+      aviso?: string;
+      share?: { title: string; subtitle: string; stats: Array<{ label: string; value: string }> };
+    }
+  ) => Promise<void> | void;
 }
 
 type ViewMode = "montagem" | "sessao" | "historico";
@@ -84,6 +92,24 @@ export function FreeWorkoutPanel({ player, onUpdatePlayer }: Props) {
         droppedItem: null,
         leveledUp: result.state.nivel > player.nivel,
         aviso: `Treino salvo no histórico. +${result.xpEarned} XP${result.xpEarned === 0 ? " (limite diário atingido)" : ""}.`,
+        share: {
+          title: result.session.name || "Treino concluído",
+          subtitle: "Treino livre finalizado. Disciplina de caçador.",
+          stats: [
+            { label: "Exercícios", value: String(result.session.exercises.length) },
+            {
+              label: "Séries",
+              value: String(
+                result.session.exercises.reduce(
+                  (total, exercise) => total + exercise.sets.filter((set) => set.completed).length,
+                  0
+                )
+              ),
+            },
+            { label: "XP ganho", value: `+${result.xpEarned}` },
+            { label: "Nível", value: String(result.state.nivel) },
+          ],
+        },
       });
       setDraft(null); setSelectedIds([]); setMode("historico");
     } catch (error) {

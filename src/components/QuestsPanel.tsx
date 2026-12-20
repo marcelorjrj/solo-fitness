@@ -17,7 +17,12 @@ interface QuestsPanelProps {
   player: PlayerRPGState;
   onUpdatePlayer: (
     nextState: PlayerRPGState,
-    feedback: { droppedItem: RPGItem | null; leveledUp: boolean; aviso?: string }
+    feedback: {
+      droppedItem: RPGItem | null;
+      leveledUp: boolean;
+      aviso?: string;
+      share?: { title: string; subtitle: string; stats: Array<{ label: string; value: string }> };
+    }
   ) => void;
 }
 
@@ -62,7 +67,19 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
 
   function handleConcluirQuest(quest: Quest) {
     const { nextState, droppedItem, leveledUp } = completeQuestWithRewards(player, quest.id);
-    onUpdatePlayer(nextState, { droppedItem, leveledUp });
+    onUpdatePlayer(nextState, {
+      droppedItem,
+      leveledUp,
+      share: {
+        title: quest.titulo,
+        subtitle: quest.metaTexto,
+        stats: [
+          { label: "XP ganho", value: `+${quest.xpRecompensa}` },
+          { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
+          { label: "Nível", value: String(nextState.nivel) },
+        ],
+      },
+    });
   }
 
   function handleCompleteExtraMission() {
@@ -71,6 +88,16 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
       droppedItem: null,
       leveledUp: result.state.nivel > player.nivel,
       aviso: result.message,
+      share: extraMission
+        ? {
+            title: extraMission.titulo,
+            subtitle: "Missão Extra concluída antes do tempo acabar.",
+            stats: [
+              { label: "XP ganho", value: `+${extraMission.xpReward}` },
+              { label: "Nível", value: String(result.state.nivel) },
+            ],
+          }
+        : undefined,
     });
   }
 

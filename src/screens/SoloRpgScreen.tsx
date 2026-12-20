@@ -17,7 +17,9 @@ import { PeoplePanel } from "../components/PeoplePanel";
 import { ensurePublicProfile, ensureSeedGuilds, isMasterEmail } from "../services/community";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
-import { getRarityMeta } from "../services/itemDrops";
+import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
+import { ShareMoment, ShareStat } from "../services/shareMoment";
+import { ShareMomentCard } from "../components/ShareMomentCard";
 import {
   HunterPrescriptionItem,
   loadHunterPrescriptions,
@@ -50,6 +52,7 @@ export function SoloRpgScreen() {
   const [peopleMode, setPeopleMode] = useState<PeopleMode>("pessoas");
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
+  const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
   const lastPrescriptionSyncAtRef = useRef(0);
@@ -72,6 +75,34 @@ export function SoloRpgScreen() {
     } finally { setSavingState(false); }
   }, []);
 
+  const buildMoment = useCallback((
+    currentUser: User | null,
+    state: PlayerRPGState,
+    partial: Pick<ShareMoment, "kind" | "title" | "subtitle" | "stats" | "accent">
+  ): ShareMoment => ({
+    ...partial,
+    playerName: currentUser?.displayName || currentUser?.email || "Caçador",
+    rankTitle: resolveHunterRankTitle(state.nivel),
+    nivel: state.nivel,
+    regiao: state.regiao,
+  }), []);
+
+  const dropMoment = useCallback((currentUser: User | null, state: PlayerRPGState, item: RPGItem, source: string) => {
+    const rarity = getRarityMeta(item.raridade);
+    return buildMoment(currentUser, state, {
+      kind: "conquista",
+      title: item.nome,
+      subtitle: `${source} • Item ${rarity.label.toLowerCase()} • ${formatItemBonus(item)}`,
+      accent: rarity.color,
+      stats: [
+        { label: "Raridade", value: rarity.label },
+        { label: "Bônus", value: formatItemBonus(item) },
+        { label: "Nível", value: String(state.nivel) },
+        { label: "Rank", value: resolveHunterRankTitle(state.nivel).replace("Rank ", "") },
+      ],
+    });
+  }, [buildMoment]);
+
   const applyPrescribedReconciliation = useCallback(async (currentUser: User, items: HunterPrescriptionItem[]) => {
     const reconciled = reconcileHunterPrescribedState(playerRef.current, items);
     if (!reconciled.changed) return;
@@ -80,8 +111,30 @@ export function SoloRpgScreen() {
     if (reconciled.droppedItems.length > 0) {
       const latestDrop = reconciled.droppedItems[reconciled.droppedItems.length - 1];
       setRecentDrop({ item: latestDrop, sourceLabel: "Drop obtido na avaliação aprovada do Professor" });
+      setShareMoment(dropMoment(currentUser, reconciled.state, latestDrop, "Treino aprovado pelo professor"));
+    } else if (reconciled.notices.some((notice) => notice.includes("aprovado por"))) {
+      setShareMoment(buildMoment(currentUser, reconciled.state, {
+        kind: "treino",
+        title: "Treino aprovado pelo professor!",
+        subtitle: reconciled.notices.find((notice) => notice.includes("aprovado por")) || "",
+        stats: [
+          { label: "Nível", value: String(reconciled.state.nivel) },
+          { label: "Rank", value: resolveHunterRankTitle(reconciled.state.nivel).replace("Rank ", "") },
+        ],
+      }));
+    } else if (reconciled.leveledUp) {
+      setShareMoment(buildMoment(currentUser, reconciled.state, {
+        kind: "conquista",
+        title: `Nível ${reconciled.state.nivel} alcançado!`,
+        subtitle: "Treino avaliado e aprovado pelo professor.",
+        accent: "#FBBF24",
+        stats: [
+          { label: "Nível", value: String(reconciled.state.nivel) },
+          { label: "Rank", value: resolveHunterRankTitle(reconciled.state.nivel).replace("Rank ", "") },
+        ],
+      }));
     }
-  }, [persistLocallyAndToCloud]);
+  }, [persistLocallyAndToCloud, buildMoment, dropMoment]);
 
   const syncPrescriptions = useCallback(async (currentUser: User, force = false) => {
     const now = Date.now();
@@ -151,15 +204,43 @@ export function SoloRpgScreen() {
     }
   };
 
-  const handleUpdatePlayer = useCallback(async (nextState: PlayerRPGState, feedback: { droppedItem: RPGItem | null; leveledUp: boolean; aviso?: string }) => {
+  const handleUpdatePlayer = useCallback(async (
+    nextState: PlayerRPGState,
+    feedback: {
+      droppedItem: RPGItem | null;
+      leveledUp: boolean;
+      aviso?: string;
+      share?: { title: string; subtitle: string; stats: ShareStat[] };
+    }
+  ) => {
     let message = feedback.aviso || "Missão concluída e progresso atualizado.";
     if (feedback.leveledUp) message += " NÍVEL AUMENTADO!";
     if (feedback.droppedItem) {
       message += ` Item obtido: ${feedback.droppedItem.nome}.`;
       setRecentDrop({ item: feedback.droppedItem, sourceLabel: "Drop obtido em missão concluída" });
+      setShareMoment(dropMoment(user, nextState, feedback.droppedItem, "Drop de missão concluída"));
+    } else if (feedback.leveledUp) {
+      setShareMoment(buildMoment(user, nextState, {
+        kind: "conquista",
+        title: `Nível ${nextState.nivel} alcançado!`,
+        subtitle: feedback.share?.subtitle || "Mais um passo na jornada do caçador.",
+        accent: "#FBBF24",
+        stats: [
+          { label: "Nível", value: String(nextState.nivel) },
+          { label: "Rank", value: resolveHunterRankTitle(nextState.nivel).replace("Rank ", "") },
+          ...(feedback.share?.stats ?? []),
+        ].slice(0, 4),
+      }));
+    } else if (feedback.share) {
+      setShareMoment(buildMoment(user, nextState, {
+        kind: "treino",
+        title: feedback.share.title,
+        subtitle: feedback.share.subtitle,
+        stats: feedback.share.stats,
+      }));
     }
     await persistLocallyAndToCloud(nextState, user, message);
-  }, [persistLocallyAndToCloud, user]);
+  }, [persistLocallyAndToCloud, user, buildMoment, dropMoment]);
   const handleInventoryUpdate = useCallback(async (nextState: PlayerRPGState, feedback?: string) => {
     await persistLocallyAndToCloud(nextState, user, feedback);
   }, [persistLocallyAndToCloud, user]);
@@ -167,10 +248,28 @@ export function SoloRpgScreen() {
     const result = completeRun(playerRef.current, draft);
     if (!result.duplicate) {
       const runNames = result.missionMessages.length ? result.missionMessages.join("; ") : "sem missão concluída";
+      const paceMinutes = Math.floor(result.session.paceMinPerKm);
+      const paceSeconds = Math.round((result.session.paceMinPerKm - paceMinutes) * 60);
+      const durationMinutes = Math.floor(result.session.durationSeconds / 60);
+      const durationSeconds = result.session.durationSeconds % 60;
+      setShareMoment(buildMoment(user, result.state, {
+        kind: "corrida",
+        title: `${result.session.distanceKm.toFixed(2).replace(".", ",")} km`,
+        subtitle: result.leveledUp
+          ? `Corrida concluída e nível ${result.state.nivel} alcançado!`
+          : "Corrida concluída. O caçador não para.",
+        accent: "#34D399",
+        stats: [
+          { label: "Distância", value: `${result.session.distanceKm.toFixed(2).replace(".", ",")} km` },
+          { label: "Ritmo", value: `${paceMinutes}:${String(paceSeconds).padStart(2, "0")}/km` },
+          { label: "Tempo", value: `${durationMinutes}:${String(durationSeconds).padStart(2, "0")}` },
+          { label: "XP ganho", value: `+${result.xpEarned}` },
+        ],
+      }));
       await persistLocallyAndToCloud(result.state, user, `Corrida salva: ${result.session.distanceKm.toFixed(2)} km • +${result.xpEarned} XP • ${runNames}${result.leveledUp ? " • NÍVEL AUMENTADO!" : ""}`);
     }
     return result;
-  }, [persistLocallyAndToCloud, user]);
+  }, [persistLocallyAndToCloud, user, buildMoment]);
   const handleRegionDetected = async (novaRegiao: string) => { if (novaRegiao !== playerRef.current.regiao) await persistLocallyAndToCloud({ ...playerRef.current, regiao: novaRegiao }, user, `Região detectada: ${novaRegiao}.`); };
   const handleManualSave = async () => {
     try { await persistLocallyAndToCloud(playerRef.current, user, "Progresso enviado para o sistema."); }
@@ -218,7 +317,10 @@ export function SoloRpgScreen() {
           </View>
         </View>
         {systemBanner && <TouchableOpacity style={styles.bannerBox} onPress={() => setSystemBanner(null)}><Text style={styles.bannerText}>[SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}</Text></TouchableOpacity>}
-        {recentDrop && (
+        {shareMoment && (
+          <ShareMomentCard moment={shareMoment} onDismiss={() => { setShareMoment(null); setRecentDrop(null); }} />
+        )}
+        {recentDrop && !shareMoment && (
           <DropRewardBanner
             item={recentDrop.item}
             sourceLabel={recentDrop.sourceLabel}
