@@ -373,7 +373,15 @@ export function SoloRpgScreen() {
             const selected = trainMode === mode.key;
             return <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && styles.segmentBtnActive]} onPress={() => setTrainMode(mode.key)}><Text style={[styles.segmentText, selected && styles.segmentTextActive]}>{mode.label}</Text><Text style={styles.segmentHint}>{mode.hint}</Text></TouchableOpacity>;
           })}</View>
-          {trainMode === "missoes" && <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
+          {trainMode === "missoes" && (
+            <QuestsPanel
+              player={player}
+              onUpdatePlayer={handleUpdatePlayer}
+              onShareCompleted={(share) =>
+                setShareMoment(buildMoment(user, playerRef.current, { kind: "treino", ...share }))
+              }
+            />
+          )}
           {trainMode === "livre" && <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
           {trainMode === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
         </View>}

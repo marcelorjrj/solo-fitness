@@ -24,6 +24,11 @@ interface QuestsPanelProps {
       share?: { title: string; subtitle: string; stats: Array<{ label: string; value: string }> };
     }
   ) => void;
+  onShareCompleted?: (share: {
+    title: string;
+    subtitle: string;
+    stats: Array<{ label: string; value: string }>;
+  }) => void;
 }
 
 
@@ -36,7 +41,7 @@ function formatRemaining(deadline?: number): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
+export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: QuestsPanelProps) {
   const [, setTick] = useState(0);
   const [missionMinimized, setMissionMinimized] = useState(false);
   const xpProximo = getXpForNextLevel(player.nivel);
@@ -131,7 +136,26 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
         </View>
       )}
       {extraMission?.status === "completed" && (
-        <View style={styles.resultBox}><Text style={styles.doneLabel}>✓ Missão Extra concluída hoje</Text></View>
+        <View style={styles.resultBox}>
+          <Text style={styles.doneLabel}>✓ Missão Extra concluída hoje</Text>
+          {onShareCompleted && (
+            <TouchableOpacity
+              style={styles.shareBtn}
+              onPress={() =>
+                onShareCompleted({
+                  title: extraMission.titulo,
+                  subtitle: "Missão Extra concluída antes do tempo acabar.",
+                  stats: [
+                    { label: "XP ganho", value: `+${extraMission.xpReward}` },
+                    { label: "Nível", value: String(player.nivel) },
+                  ],
+                })
+              }
+            >
+              <Text style={styles.shareBtnText}>📣 Compartilhar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       )}
       {extraMission?.status === "expired" && (
         <View style={styles.resultBox}><Text style={styles.warningText}>Missão Extra expirada. A penalidade já foi resolvida.</Text></View>
@@ -149,11 +173,31 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
             <Text style={styles.questMeta}>{quest.metaTexto}</Text>
             <Text style={styles.questDesc}>{quest.descricao}</Text>
             {quest.concluida ? (
-              <Text style={styles.doneLabel}>
-                {isCoachPrescription && quest.xpRecompensa === 0
-                  ? "✓ ENVIADA — AGUARDANDO AVALIAÇÃO DO PROFESSOR"
-                  : "✓ CONCLUÍDA HOJE"}
-              </Text>
+              <>
+                <Text style={styles.doneLabel}>
+                  {isCoachPrescription && quest.xpRecompensa === 0
+                    ? "✓ ENVIADA — AGUARDANDO AVALIAÇÃO DO PROFESSOR"
+                    : "✓ CONCLUÍDA HOJE"}
+                </Text>
+                {onShareCompleted && !(isCoachPrescription && quest.xpRecompensa === 0) && (
+                  <TouchableOpacity
+                    style={styles.shareBtn}
+                    onPress={() =>
+                      onShareCompleted({
+                        title: quest.titulo,
+                        subtitle: quest.metaTexto,
+                        stats: [
+                          { label: "XP ganho", value: `+${quest.xpRecompensa}` },
+                          { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
+                          { label: "Nível", value: String(player.nivel) },
+                        ],
+                      })
+                    }
+                  >
+                    <Text style={styles.shareBtnText}>📣 Compartilhar</Text>
+                  </TouchableOpacity>
+                )}
+              </>
             ) : isCoachPrescription ? (
               <Text style={styles.warningText}>Execute e envie em Guilda → Professor e séries.</Text>
             ) : (
@@ -190,4 +234,6 @@ const styles = StyleSheet.create({
   doneLabel: { color: "#34D399", fontSize: 12, fontWeight: "800", marginTop: 4 },
   completeBtn: { backgroundColor: "#2563EB", paddingVertical: 8, borderRadius: 6, alignItems: "center", marginTop: 4 },
   completeBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  shareBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, marginTop: 6 },
+  shareBtnText: { color: "#67E8F9", fontSize: 12, fontWeight: "800" },
 });
