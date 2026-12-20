@@ -191,7 +191,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   )}
                   {link && (
                     <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => void run(() => removeConnection(link.pairId), "Conexão removida.")}>
-                      <Text style={styles.ghostText}>{link.status === "accepted" ? "Desfazer" : "Cancelar"}</Text>
+                      <Text style={styles.ghostText}>{link.status === "accepted" ? "Desfazer" : receivedRequest ? "Recusar" : "Cancelar"}</Text>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity style={styles.smallButton} onPress={() => setChatWith(chatWith?.uid === person.uid ? null : person)}>

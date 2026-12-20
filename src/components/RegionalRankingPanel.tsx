@@ -8,6 +8,14 @@ import {
   syncRegionalRankingEntry,
 } from "../services/regionalRanking";
 import { detectCurrentRegion } from "../services/geolocation";
+import {
+  acceptConnection,
+  Connection,
+  loadConnections,
+  pairIdFor,
+  removeConnection,
+  requestConnection,
+} from "../services/community";
 
 interface RegionalRankingPanelProps {
   uid: string;
@@ -27,6 +35,9 @@ export function RegionalRankingPanel({
   const [erro, setErro] = useState<string | null>(null);
   const [localizando, setLocalizando] = useState(false);
   const [semLocalizacao, setSemLocalizacao] = useState(false);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [friendBusy, setFriendBusy] = useState<string | null>(null);
+  const [friendNotice, setFriendNotice] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const carregarRanking = useCallback(async () => {
@@ -44,7 +55,11 @@ export function RegionalRankingPanel({
         console.warn("[RegionalRankingPanel] Não foi possível sincronizar o jogador:", syncError);
       }
 
-      const lista = await fetchRegionalRanking(player.regiao);
+      const [lista, links] = await Promise.all([
+        fetchRegionalRanking(player.regiao),
+        loadConnections(uid).catch(() => [] as Connection[]),
+      ]);
+      setConnections(links);
       if (currentRequestId !== requestId.current) return;
       setEntries(lista);
     } catch (error: unknown) {
@@ -81,6 +96,22 @@ export function RegionalRankingPanel({
     };
   }, [carregarRanking]);
 
+  // Amizade não depende de papel na guilda: qualquer pessoa aceita/recusa.
+  const friendAction = async (otherUid: string, name: string, action: () => Promise<void>, message: string) => {
+    if (friendBusy) return;
+    setFriendBusy(otherUid);
+    setFriendNotice(null);
+    try {
+      await action();
+      setConnections(await loadConnections(uid).catch(() => connections));
+      setFriendNotice(message);
+    } catch (friendError) {
+      setFriendNotice(friendError instanceof Error ? friendError.message : `Não foi possível concluir com ${name}.`);
+    } finally {
+      setFriendBusy(null);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
@@ -101,6 +132,7 @@ export function RegionalRankingPanel({
             ? `Sem acesso à localização. Mostrando sua última região conhecida: ${player.regiao}`
             : `Ranking de onde você está: ${player.regiao}`}
       </Text>
+      {friendNotice && <Text style={styles.friendNotice}>{friendNotice}</Text>}
       {semLocalizacao && (
         <TouchableOpacity style={styles.locateBtn} onPress={() => void atualizarLocalizacao()} disabled={localizando}>
           <Text style={styles.locateText}>{localizando ? "Localizando…" : "Usar minha localização"}</Text>
@@ -133,6 +165,51 @@ export function RegionalRankingPanel({
                 <View style={styles.rowRight}>
                   <Text style={styles.lvlText}>NV. {item.nivel}</Text>
                   <Text style={styles.xpText}>{item.xp} XP</Text>
+                  {!ehVoce && (() => {
+                    const link = connections.find((entry) => entry.pairId === pairIdFor(uid, item.uid));
+                    const busy = friendBusy === item.uid;
+                    if (!link) {
+                      return (
+                        <TouchableOpacity
+                          style={styles.friendBtn}
+                          disabled={busy}
+                          onPress={() => void friendAction(item.uid, name, () => requestConnection(uid, item.uid), `Pedido de amizade enviado para ${name}.`)}
+                        >
+                          <Text style={styles.friendBtnText}>{busy ? "Enviando…" : "Adicionar"}</Text>
+                        </TouchableOpacity>
+                      );
+                    }
+                    if (link.status === "accepted") return <Text style={styles.friendState}>Amigos</Text>;
+                    if (link.requestedBy === uid) {
+                      return (
+                        <TouchableOpacity
+                          style={styles.friendGhost}
+                          disabled={busy}
+                          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido cancelado.")}
+                        >
+                          <Text style={styles.friendGhostText}>Pedido enviado • Cancelar</Text>
+                        </TouchableOpacity>
+                      );
+                    }
+                    return (
+                      <View style={styles.friendRow}>
+                        <TouchableOpacity
+                          style={styles.friendBtn}
+                          disabled={busy}
+                          onPress={() => void friendAction(item.uid, name, () => acceptConnection(link.pairId), `Você e ${name} agora são amigos.`)}
+                        >
+                          <Text style={styles.friendBtnText}>Aceitar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.friendGhost}
+                          disabled={busy}
+                          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido recusado.")}
+                        >
+                          <Text style={styles.friendGhostText}>Recusar</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })()}
                 </View>
               </View>
             );
@@ -166,4 +243,11 @@ const styles = StyleSheet.create({
   rowRight: { alignItems: "flex-end" },
   lvlText: { color: "#38BDF8", fontSize: 13, fontWeight: "800" },
   xpText: { color: "#34D399", fontSize: 11, fontWeight: "700" },
+  friendNotice: { color: "#67E8F9", fontSize: 12 },
+  friendRow: { flexDirection: "row", gap: 6, marginTop: 6 },
+  friendBtn: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, marginTop: 6 },
+  friendBtnText: { color: "#ECFEFF", fontSize: 11, fontWeight: "800" },
+  friendGhost: { paddingHorizontal: 6, paddingVertical: 6, marginTop: 6 },
+  friendGhostText: { color: "#94A3B8", fontSize: 11, fontWeight: "700" },
+  friendState: { color: "#34D399", fontSize: 11, fontWeight: "800", marginTop: 6 },
 });
