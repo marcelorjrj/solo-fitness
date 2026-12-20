@@ -65,7 +65,7 @@ export function RegionalRankingPanel({
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>RANKING REGIONAL</Text>
+        <Text style={styles.title}>Ranking</Text>
         <TouchableOpacity
           style={[styles.refreshBtn, isLoadingRanking && styles.disabledBtn]}
           onPress={carregarRanking}

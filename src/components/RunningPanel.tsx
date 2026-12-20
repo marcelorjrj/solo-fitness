@@ -302,7 +302,7 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <View><Text style={styles.kicker}>ETAPA 4 • ATIVIDADE</Text><Text style={styles.title}>Corrida</Text></View>
+        <View><Text style={styles.kicker}>ATIVIDADE</Text><Text style={styles.title}>Corrida</Text></View>
         <Text style={styles.totalBadge}>{totalRunKm.toFixed(2)} km no total</Text>
       </View>
       <Text style={styles.description}>Acompanhe distância, duração e ritmo. A localização é solicitada apenas durante uma corrida ativa.</Text>

@@ -125,14 +125,14 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>SISTEMA DE MISSÕES</Text>
+        <Text style={styles.title}>Missões do dia</Text>
         <Text style={styles.levelBadge}>NV. {player.nivel} • {player.xp}/{xpProximo} XP • {player.moedas} MOEDAS</Text>
       </View>
 
       {extraMission?.status === "active" && (
         <View style={styles.extraMissionBox}>
           <View style={styles.missionHeader}>
-            <Text style={styles.sectionLabel}>⚡ MISSÃO EXTRA DO SISTEMA</Text>
+            <Text style={styles.sectionLabel}>⚡ MISSÃO EXTRA</Text>
             <TouchableOpacity onPress={() => setMissionMinimized((value) => !value)}>
               <Text style={styles.minimizeText}>{missionMinimized ? "Expandir" : "Minimizar"}</Text>
             </TouchableOpacity>
@@ -159,7 +159,7 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
       )}
 
       <View style={styles.workoutBox}>
-        <Text style={styles.sectionLabel}>CATÁLOGO DE TREINOS • {getHunterRankTitle(player.nivel)}</Text>
+        <Text style={styles.sectionLabel}>TREINO SUGERIDO • {getHunterRankTitle(player.nivel)}</Text>
         <Text style={styles.mutedText}>Escolha contexto e equipamento. Exercícios recentes são evitados quando há alternativas.</Text>
         <View style={styles.optionsRow}>
           {CONTEXT_OPTIONS.map((option) => (
@@ -218,7 +218,7 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
         )}
       </View>
 
-      <Text style={styles.sectionLabel}>DESAFIOS DIÁRIOS (FALHA REDUZ STATUS ALEATÓRIO)</Text>
+      <Text style={styles.sectionLabel}>DESAFIOS DIÁRIOS</Text>
       {player.desafiosDiarios.map((quest) => {
         const isCoachPrescription = quest.id.startsWith("coach-prescription-");
         return (
@@ -236,7 +236,7 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
                   : "✓ CONCLUÍDA HOJE"}
               </Text>
             ) : isCoachPrescription ? (
-              <Text style={styles.warningText}>Execute e envie na aba Guilda → Professor & séries.</Text>
+              <Text style={styles.warningText}>Execute e envie em Guilda → Professor e séries.</Text>
             ) : (
               <TouchableOpacity style={styles.completeBtn} onPress={() => handleConcluirQuest(quest)}>
                 <Text style={styles.completeBtnText}>Marcar como Concluída</Text>

@@ -39,7 +39,7 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>INVENTÁRIO & MERCADO</Text>
+        <Text style={styles.title}>Itens e loja</Text>
         <Text style={styles.coinsBadge}>Saldo: {player.moedas} moedas</Text>
       </View>
 

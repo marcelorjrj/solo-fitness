@@ -32,7 +32,8 @@ function getFirebaseErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível sincronizar com a nuvem.";
 }
 
-type ActiveTab = "status" | "missoes" | "treinoLivre" | "corrida" | "guilda" | "inventario" | "ranking";
+type ActiveTab = "inicio" | "treinar" | "guilda" | "inventario" | "ranking";
+type TrainMode = "missoes" | "livre" | "corrida";
 
 export function SoloRpgScreen() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -40,7 +41,8 @@ export function SoloRpgScreen() {
   const [loadingState, setLoadingState] = useState(true);
   const [savingState, setSavingState] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<"saved" | "saving" | "offline">("saved");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("status");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("inicio");
+  const [trainMode, setTrainMode] = useState<TrainMode>("missoes");
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const playerRef = useRef(player);
@@ -115,7 +117,7 @@ export function SoloRpgScreen() {
 
   const handleTabPress = (tabKey: ActiveTab) => {
     setActiveTab(tabKey);
-    if (user && (tabKey === "status" || tabKey === "missoes" || tabKey === "inventario" || tabKey === "guilda")) {
+    if (user && (tabKey === "inicio" || tabKey === "treinar" || tabKey === "inventario" || tabKey === "guilda")) {
       void syncPrescriptions(user, false);
     }
   };
@@ -157,8 +159,14 @@ export function SoloRpgScreen() {
   if (loadingState) return <SafeAreaView style={styles.container}><View style={styles.centerBox}><Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text></View></SafeAreaView>;
 
   const tabs: Array<{ key: ActiveTab; label: string }> = [
-    { key: "status", label: "Status" }, { key: "missoes", label: "Missões" }, { key: "treinoLivre", label: "Treino Livre" }, { key: "corrida", label: "Corrida" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Loja & Itens" }, { key: "ranking", label: "Ranking" },
+    { key: "inicio", label: "Início" }, { key: "treinar", label: "Treinar" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Itens" }, { key: "ranking", label: "Ranking" },
   ];
+  const trainModes: Array<{ key: TrainMode; label: string; hint: string }> = [
+    { key: "missoes", label: "Missões", hint: "Desafios do dia e treino sugerido" },
+    { key: "livre", label: "Livre", hint: "Monte seu treino com o catálogo" },
+    { key: "corrida", label: "Corrida", hint: "Km, tempo e ritmo" },
+  ];
+  const openTrain = (mode: TrainMode) => { setTrainMode(mode); handleTabPress("treinar"); };
   const runState = player as PlayerWithRuns;
   const prescribedState = player as PlayerWithPrescriptions;
   const evaluatedWorkouts = Array.isArray(prescribedState.evaluatedWorkoutReviews) ? prescribedState.evaluatedWorkoutReviews : [];
@@ -196,7 +204,12 @@ export function SoloRpgScreen() {
           const selected = activeTab === tab.key;
           return <TouchableOpacity key={tab.key} style={[styles.tabBtn, selected && styles.tabBtnActive]} onPress={() => handleTabPress(tab.key)}><Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>;
         })}</View>
-        {activeTab === "status" && <View style={styles.sectionGap}>
+        {activeTab === "inicio" && <View style={styles.sectionGap}>
+          <View style={styles.quickRow}>
+            <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("missoes")}><Text style={styles.quickTitle}>Treinar hoje</Text><Text style={styles.quickHint}>Missões e desafios do dia</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("corrida")}><Text style={styles.quickTitle}>Corrida</Text><Text style={styles.quickHint}>Registrar km e ritmo</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Professor</Text><Text style={styles.quickHint}>Séries prescritas e avaliações</Text></TouchableOpacity>
+          </View>
           <PlayerAvatar player={player} />
           <View style={styles.card}><Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text><Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text><Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text><Text style={styles.statLine}>Nível: {player.nivel}</Text><Text style={styles.statLine}>Corridas: {totalRunKm.toFixed(2)} km acumulados</Text><Text style={styles.statLine}>Itens no inventário: {player.inventario.length}</Text></View>
           <View style={styles.card}><Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>{([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}</View>
@@ -224,9 +237,15 @@ export function SoloRpgScreen() {
             </View>
           )}
         </View>}
-        {activeTab === "missoes" && <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
-        {activeTab === "treinoLivre" && <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
-        {activeTab === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
+        {activeTab === "treinar" && <View style={styles.sectionGap}>
+          <View style={styles.segmentRow}>{trainModes.map((mode) => {
+            const selected = trainMode === mode.key;
+            return <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && styles.segmentBtnActive]} onPress={() => setTrainMode(mode.key)}><Text style={[styles.segmentText, selected && styles.segmentTextActive]}>{mode.label}</Text><Text style={styles.segmentHint}>{mode.hint}</Text></TouchableOpacity>;
+          })}</View>
+          {trainMode === "missoes" && <QuestsPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
+          {trainMode === "livre" && <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
+          {trainMode === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
+        </View>}
         {activeTab === "guilda" && user && (
           <GuildPanel
             uid={user.uid}
@@ -244,5 +263,5 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 36 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 11 }, saveStatus: { color: "#34D399", fontSize: 10, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 11, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 13 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 36 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 11 }, saveStatus: { color: "#34D399", fontSize: 10, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 11, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "#0B2A3A", borderColor: "#164E63", borderWidth: 1, borderRadius: 10, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 11, lineHeight: 15 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 9, textAlign: "center", lineHeight: 12 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 13 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
 });

@@ -449,10 +449,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.kicker}>ETAPAS 6, 7 E 8 • ORIENTAÇÃO E RECOMPENSAS</Text>
-          <Text style={styles.title}>Professor & séries</Text>
-        </View>
+        <Text style={styles.muted}>Visão do professor e do caçador nesta guilda.</Text>
         <TouchableOpacity style={styles.secondaryButton} onPress={() => void refresh()} disabled={saving}>
           <Text style={styles.buttonText}>Atualizar</Text>
         </TouchableOpacity>

@@ -112,7 +112,7 @@ export function FreeWorkoutPanel({ player, onUpdatePlayer }: Props) {
   const xpLeft = Math.max(0, FREE_WORKOUT_DAILY_XP_CAP - (progress?.xpEarned || 0));
 
   return <View style={styles.container}>
-    <Text style={styles.title}>ESPAÇO DE TREINO LIVRE</Text>
+    <Text style={styles.title}>Treino livre</Text>
     <Text style={styles.muted}>Treino livre concede até {FREE_WORKOUT_DAILY_XP_CAP} XP por dia. Não há drops de itens.</Text>
     <View style={styles.tabs}>{([ ["montagem", "Montar treino"], ["sessao", "Sessão ativa"], ["historico", "Histórico"] ] as Array<[ViewMode, string]>).map(([key, label]) => <TouchableOpacity key={key} style={[styles.chip, mode === key && styles.chipActive]} onPress={() => setMode(key)}><Text style={styles.chipText}>{label}</Text></TouchableOpacity>)}</View>
     {message && <Text style={styles.message}>{message}</Text>}
