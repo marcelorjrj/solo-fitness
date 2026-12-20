@@ -5,6 +5,7 @@ import { applyDailyPenaltyIfNeeded, generateDailyQuests, getTodayKey, PlayerRPGS
 import { PlayerWithExtraMission, reconcileExtraDailyMission } from "./extraDailyMission";
 import { FreeWorkoutProgress, FreeWorkoutSession, FreeWorkoutTemplate, PlayerWithFreeWorkouts } from "./freeWorkout";
 import { PlayerWithRuns, RunProgress, RunSession, RUN_COMPLETED_IDS_LIMIT, RUN_HISTORY_LIMIT } from "./running";
+import { HunterWorkoutEvaluationRecord, PlayerWithPrescriptions, PrescribedRewardProgress } from "./prescribedWorkout";
 
 const PLAYER_CACHE_PREFIX = "@solo-fitness/player/";
 const FIRESTORE_TIMEOUT_MS = 10_000;
@@ -41,7 +42,7 @@ export function createInitialPlayerState(regiao = "RJ - Teresópolis"): PlayerRP
 
 function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string): PlayerRPGState {
   const fallback = createInitialPlayerState(raw.regiao || regiaoPadrao);
-  const rawExtended = raw as Partial<PlayerWithFreeWorkouts> & Partial<PlayerWithExtraMission> & Partial<PlayerWithRuns>;
+  const rawExtended = raw as Partial<PlayerWithFreeWorkouts> & Partial<PlayerWithExtraMission> & Partial<PlayerWithRuns> & Partial<PlayerWithPrescriptions>;
   const rawRecentIds = (raw as Partial<PlayerStateWithExerciseHistory>).recentExerciseIds;
   const recentExerciseIds = Array.isArray(rawRecentIds) ? [...new Set(rawRecentIds.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(-20) : [];
   const rawMission = rawExtended.extraDailyMission;
@@ -56,6 +57,28 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
   const rawRunProgress = rawExtended.runProgress;
   const runProgress: RunProgress = rawRunProgress && typeof rawRunProgress.dateKey === "string" ? { dateKey: rawRunProgress.dateKey, xpEarned: Math.max(0, Math.min(80, Number(rawRunProgress.xpEarned) || 0)), completedSessionIds: Array.isArray(rawRunProgress.completedSessionIds) ? [...new Set(rawRunProgress.completedSessionIds.filter((id): id is string => typeof id === "string"))].slice(-RUN_COMPLETED_IDS_LIMIT) : [] } : { dateKey: "", xpEarned: 0, completedSessionIds: [] };
   const totalRunKm = Number.isFinite(rawExtended.totalRunKm) ? Math.max(0, Number(rawExtended.totalRunKm)) : runHistory.reduce((total, run) => total + run.distanceKm, 0);
+  const appliedCoachReviewIds = Array.isArray(rawExtended.appliedCoachReviewIds)
+    ? [...new Set(rawExtended.appliedCoachReviewIds.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(-100)
+    : [];
+  const evaluatedWorkoutReviews = Array.isArray(rawExtended.evaluatedWorkoutReviews)
+    ? rawExtended.evaluatedWorkoutReviews
+        .filter((item): item is HunterWorkoutEvaluationRecord => Boolean(item && typeof item.reviewId === "string" && typeof item.prescriptionId === "string"))
+        .slice(0, 30)
+        .map((item) => ({ ...item, droppedItemName: item.droppedItemName ?? null, droppedItemRarity: item.droppedItemRarity ?? null }))
+    : [];
+  const rawPrescribedProgress = rawExtended.prescribedRewardProgress;
+  const prescribedRewardProgress: PrescribedRewardProgress =
+    rawPrescribedProgress && typeof rawPrescribedProgress.dateKey === "string"
+      ? {
+          dateKey: rawPrescribedProgress.dateKey,
+          xpEarned: Math.max(0, Number(rawPrescribedProgress.xpEarned) || 0),
+          dropCount: Math.max(0, Number(rawPrescribedProgress.dropCount) || 0),
+        }
+      : { dateKey: "", xpEarned: 0, dropCount: 0 };
+  const coachPrescriptionMissionId =
+    typeof rawExtended.coachPrescriptionMissionId === "string" && rawExtended.coachPrescriptionMissionId.length > 0
+      ? rawExtended.coachPrescriptionMissionId
+      : undefined;
   return {
     ...fallback, ...raw,
     regiao: typeof raw.regiao === "string" ? raw.regiao : fallback.regiao,
@@ -69,7 +92,9 @@ function normalizePlayerState(raw: Partial<PlayerRPGState>, regiaoPadrao: string
     ultimoResetDiario: raw.ultimoResetDiario || getTodayKey(), recentExerciseIds, extraDailyMission,
     freeWorkoutHistory: history, freeWorkoutTemplates: templates, freeWorkoutProgress: progress,
     totalRunKm, runHistory, runProgress,
-  } as PlayerWithRuns & PlayerWithFreeWorkouts & PlayerWithExtraMission;
+    appliedCoachReviewIds, evaluatedWorkoutReviews, prescribedRewardProgress,
+    ...(coachPrescriptionMissionId ? { coachPrescriptionMissionId } : {}),
+  } as PlayerWithRuns & PlayerWithFreeWorkouts & PlayerWithExtraMission & PlayerWithPrescriptions;
 }
 
 export async function loadAndSyncPlayerState(uid: string, regiaoPadrao = "RJ - Teresópolis"): Promise<{ state: PlayerRPGState; mensagemSistema: string | null }> {

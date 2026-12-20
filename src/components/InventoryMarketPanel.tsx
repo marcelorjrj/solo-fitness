@@ -1,8 +1,8 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
 import {
   EquipmentSlot,
-  ItemRarity,
   PlayerRPGState,
   RPGItem,
   sellInventoryItem,
@@ -11,19 +11,6 @@ import {
 interface InventoryMarketPanelProps {
   player: PlayerRPGState;
   onUpdatePlayer: (nextState: PlayerRPGState, aviso?: string) => void;
-}
-
-const RARITY_COLOR: Record<ItemRarity, string> = {
-  comum: "#9CA3AF",
-  raro: "#38BDF8",
-  epico: "#C084FC",
-  lendario: "#F59E0B",
-};
-
-function formatBonus(item: RPGItem): string {
-  const entries = Object.entries(item.bonusStats) as Array<[string, number]>;
-  if (entries.length === 0) return "Sem bônus";
-  return entries.map(([stat, val]) => `+${val} ${stat.toUpperCase()}`).join(" • ");
 }
 
 export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarketPanelProps) {
@@ -58,24 +45,24 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
 
       {player.inventario.length === 0 ? (
         <Text style={styles.emptyText}>
-          Seu inventário está vazio. Conclua missões diárias ou na hora para dropar itens.
+          Seu inventário está vazio. Conclua missões diárias, na hora ou treinos avaliados pelo Professor para dropar itens.
         </Text>
       ) : (
         player.inventario.map((item) => {
           const equipado = isEquipped(item.id, item.slot);
-          const corRaridade = RARITY_COLOR[item.raridade];
+          const rarity = getRarityMeta(item.raridade);
 
           return (
             <View
               key={item.id}
-              style={[styles.itemCard, { borderColor: corRaridade }]}
+              style={[styles.itemCard, { borderColor: rarity.color }]}
             >
               <View style={styles.itemTop}>
-                <Text style={[styles.itemName, { color: corRaridade }]}>{item.nome}</Text>
-                <Text style={styles.slotText}>{item.slot.toUpperCase()}</Text>
+                <Text style={[styles.itemName, { color: rarity.color }]}>{item.nome}</Text>
+                <Text style={styles.slotText}>{rarity.label.toUpperCase()} • {item.slot.toUpperCase()}</Text>
               </View>
 
-              <Text style={styles.bonusText}>{formatBonus(item)}</Text>
+              <Text style={styles.bonusText}>{formatItemBonus(item)}</Text>
               <Text style={styles.sellValueText}>Valor no mercado: {item.valorVenda} moedas</Text>
 
               <View style={styles.actionsRow}>

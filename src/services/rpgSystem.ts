@@ -1,3 +1,5 @@
+import { rollWeightedItemDrop } from "./itemDrops";
+
 export type ItemRarity = "comum" | "raro" | "epico" | "lendario";
 export type EquipmentSlot = "cabeca" | "torso" | "maos" | "pernas" | "acessorio";
 export type StatType = "forca" | "agilidade" | "resistencia" | "vitalidade";
@@ -49,30 +51,6 @@ export interface PlayerRPGState {
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];
-const RARITY_CONFIG: Record<ItemRarity, { peso: number; minBonus: number; maxBonus: number; valorVenda: number }> = {
-  comum: { peso: 60, minBonus: 1, maxBonus: 2, valorVenda: 50 },
-  raro: { peso: 25, minBonus: 3, maxBonus: 5, valorVenda: 150 },
-  epico: { peso: 12, minBonus: 6, maxBonus: 10, valorVenda: 400 },
-  lendario: { peso: 3, minBonus: 12, maxBonus: 20, valorVenda: 1000 },
-};
-
-const LOOT_POOL: Record<WorkoutCategory, Array<{ nome: string; slot: EquipmentSlot; statPrincipal: StatType; visualId: string }>> = {
-  forca: [
-    { nome: "Manoplas do Caçador", slot: "maos", statPrincipal: "forca", visualId: "luvas_forca" },
-    { nome: "Peitoral de Aço Bruto", slot: "torso", statPrincipal: "forca", visualId: "peitoral_aco" },
-    { nome: "Lâmina Espiritual", slot: "acessorio", statPrincipal: "forca", visualId: "arma_sombra" },
-  ],
-  cardio: [
-    { nome: "Botas do Vento", slot: "pernas", statPrincipal: "agilidade", visualId: "botas_agilidade" },
-    { nome: "Manto das Sombras", slot: "torso", statPrincipal: "resistencia", visualId: "manto_sombras" },
-    { nome: "Emblema do Fôlego", slot: "acessorio", statPrincipal: "resistencia", visualId: "emblema_cardio" },
-  ],
-  pernas: [
-    { nome: "Grevas do Titã", slot: "pernas", statPrincipal: "vitalidade", visualId: "grevas_tita" },
-    { nome: "Cinto da Colina", slot: "acessorio", statPrincipal: "vitalidade", visualId: "cinto_vitalidade" },
-    { nome: "Elmo do Monarca", slot: "cabeca", statPrincipal: "vitalidade", visualId: "elmo_monarca" },
-  ],
-};
 
 export function getTodayKey(): string {
   return new Date().toISOString().split("T")[0];
@@ -175,28 +153,10 @@ export function applyDailyPenaltyIfNeeded(state: PlayerRPGState): { nextState: P
   };
 }
 
-function rollRarity(): ItemRarity {
-  const totalPeso = Object.values(RARITY_CONFIG).reduce((acc, item) => acc + item.peso, 0);
-  let sorteio = Math.random() * totalPeso;
-  for (const [raridade, cfg] of Object.entries(RARITY_CONFIG) as Array<[ItemRarity, (typeof RARITY_CONFIG)[ItemRarity]]>) {
-    sorteio -= cfg.peso;
-    if (sorteio <= 0) return raridade;
-  }
-  return "comum";
-}
-
 export function rollItemDrop(categoria: WorkoutCategory, boostChance = 1): RPGItem | null {
   if (boostChance < 0) return null;
-  const raridade = rollRarity();
-  const cfg = RARITY_CONFIG[raridade];
-  const pool = LOOT_POOL[categoria];
-  const baseItem = pool[Math.floor(Math.random() * pool.length)];
-  const bonus = Math.floor(Math.random() * (cfg.maxBonus - cfg.minBonus + 1)) + cfg.minBonus;
-  return {
-    id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    nome: `${baseItem.nome} [${raridade.toUpperCase()}]`, slot: baseItem.slot, raridade,
-    bonusStats: { [baseItem.statPrincipal]: bonus }, valorVenda: cfg.valorVenda, visualId: baseItem.visualId,
-  };
+  const rarityBoost = Math.max(0, (boostChance - 1) * 0.4);
+  return rollWeightedItemDrop(categoria, rarityBoost);
 }
 
 export function completeQuestWithRewards(state: PlayerRPGState, questId: string): { nextState: PlayerRPGState; droppedItem: RPGItem | null; leveledUp: boolean } {

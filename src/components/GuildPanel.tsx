@@ -3,9 +3,16 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { auth } from "../firebaseConfig";
 import { CoachPanel } from "./CoachPanel";
 import { createGuildMembership, Guild, GuildMembership, loadGuildMembership, readCachedGuildMembership, saveGuildMembership, SEED_GUILDS } from "../services/guildService";
+import { HunterPrescriptionItem } from "../services/prescribedWorkout";
 
-interface GuildPanelProps { uid: string; regiao: string; saving: boolean; }
-export function GuildPanel({ uid, regiao, saving }: GuildPanelProps) {
+interface GuildPanelProps {
+  uid: string;
+  regiao: string;
+  saving: boolean;
+  onSyncPrescriptions?: (items: HunterPrescriptionItem[]) => Promise<void> | void;
+  onViewInventory?: () => void;
+}
+export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInventory }: GuildPanelProps) {
   const [membership, setMembership] = useState<GuildMembership | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -35,7 +42,7 @@ export function GuildPanel({ uid, regiao, saving }: GuildPanelProps) {
     {notice && <Text style={styles.notice}>{notice}</Text>}{error && <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text><TouchableOpacity onPress={() => void refresh()}><Text style={styles.link}>Recarregar</Text></TouchableOpacity></View>}
     <View style={styles.guidanceHeader}><View><Text style={styles.kicker}>ETAPA 6 • ORIENTAÇÃO</Text><Text style={styles.title}>Professor e séries</Text></View><TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}><Text style={styles.guidanceToggleText}>{showGuidance ? "Fechar visão" : "Abrir visão"}</Text></TouchableOpacity></View>
     <Text style={styles.muted}>Ative o papel de Professor na sua guilda para prescrever treinos. A mesma área permite voltar à visão do Caçador e executar séries prescritas.</Text>
-    {showGuidance && <CoachPanel uid={uid} displayName={displayName}/>}
+    {showGuidance && <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />}
   </View>;
 }
 const styles = StyleSheet.create({ container: { gap: 12, paddingVertical: 8 }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "900", letterSpacing: 1.4 }, title: { color: "#F8FAFC", fontSize: 20, fontWeight: "900" }, subtitle: { color: "#94A3B8", fontSize: 13, lineHeight: 19 }, currentCard: { gap: 7, padding: 14, borderRadius: 8, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.3)" }, currentLabel: { color: "#22D3EE", fontWeight: "900", fontSize: 11 }, currentName: { color: "#F8FAFC", fontWeight: "900", fontSize: 17 }, meta: { color: "#94A3B8", fontSize: 12 }, muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 }, loading: { flexDirection: "row", gap: 8, alignItems: "center" }, memberCard: { gap: 6, padding: 12, borderWidth: 1, borderColor: "#26364A", borderRadius: 8, backgroundColor: "#0B1728" }, memberTitle: { color: "#E2E8F0", fontSize: 12, fontWeight: "900" }, listHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 }, sectionTitle: { color: "#E2E8F0", fontWeight: "900", fontSize: 12 }, link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 }, guildCard: { gap: 7, padding: 13, borderRadius: 8, borderWidth: 1, borderColor: "#26364A", backgroundColor: "#0B1728" }, guildCurrent: { borderColor: "#22D3EE" }, guildHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, guildName: { color: "#F8FAFC", fontWeight: "900", flexShrink: 1 }, badge: { color: "#67E8F9", fontSize: 10, fontWeight: "800" }, description: { color: "#CBD5E1", fontSize: 12, lineHeight: 18 }, joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center" }, joinText: { color: "#06101B", fontWeight: "900", fontSize: 12 }, leaveButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#64748B", padding: 8, borderRadius: 6 }, leaveText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 }, disabled: { opacity: 0.5 }, notice: { color: "#67E8F9", padding: 9, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 }, errorBox: { gap: 6, padding: 10, backgroundColor: "rgba(248,113,113,0.12)", borderWidth: 1, borderColor: "#F87171", borderRadius: 6 }, errorText: { color: "#FCA5A5", fontSize: 12 }, refresh: { padding: 8 }, guidanceHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: "#26364A" }, guidanceToggle: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 7 }, guidanceToggleText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 } });

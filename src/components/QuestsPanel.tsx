@@ -219,23 +219,32 @@ export function QuestsPanel({ player, onUpdatePlayer }: QuestsPanelProps) {
       </View>
 
       <Text style={styles.sectionLabel}>DESAFIOS DIÁRIOS (FALHA REDUZ STATUS ALEATÓRIO)</Text>
-      {player.desafiosDiarios.map((quest) => (
-        <View key={quest.id} style={[styles.card, quest.concluida && styles.cardDone]}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.questTitle}>{quest.titulo}</Text>
-            <Text style={styles.rewardText}>+{quest.xpRecompensa} XP • +{quest.moedasRecompensa}g</Text>
+      {player.desafiosDiarios.map((quest) => {
+        const isCoachPrescription = quest.id.startsWith("coach-prescription-");
+        return (
+          <View key={quest.id} style={[styles.card, quest.concluida && styles.cardDone]}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.questTitle}>{quest.titulo}</Text>
+              <Text style={styles.rewardText}>+{quest.xpRecompensa} XP • +{quest.moedasRecompensa}g</Text>
+            </View>
+            <Text style={styles.questMeta}>{quest.metaTexto}</Text>
+            <Text style={styles.questDesc}>{quest.descricao}</Text>
+            {quest.concluida ? (
+              <Text style={styles.doneLabel}>
+                {isCoachPrescription && quest.xpRecompensa === 0
+                  ? "✓ ENVIADA — AGUARDANDO AVALIAÇÃO DO PROFESSOR"
+                  : "✓ CONCLUÍDA HOJE"}
+              </Text>
+            ) : isCoachPrescription ? (
+              <Text style={styles.warningText}>Execute e envie na aba Guilda → Professor & séries.</Text>
+            ) : (
+              <TouchableOpacity style={styles.completeBtn} onPress={() => handleConcluirQuest(quest)}>
+                <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
+              </TouchableOpacity>
+            )}
           </View>
-          <Text style={styles.questMeta}>{quest.metaTexto}</Text>
-          <Text style={styles.questDesc}>{quest.descricao}</Text>
-          {quest.concluida ? (
-            <Text style={styles.doneLabel}>✓ CONCLUÍDA HOJE</Text>
-          ) : (
-            <TouchableOpacity style={styles.completeBtn} onPress={() => handleConcluirQuest(quest)}>
-              <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
