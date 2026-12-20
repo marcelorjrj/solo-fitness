@@ -1,8 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebaseConfig";
 import { CoachPanel } from "./CoachPanel";
-import { createGuildMembership, Guild, GuildMembership, loadGuildMembership, readCachedGuildMembership, saveGuildMembership, SEED_GUILDS } from "../services/guildService";
+import {
+  approveGuildMember,
+  createGuild,
+  ensureSeedGuilds,
+  GuildDoc,
+  GuildMember,
+  isMasterEmail,
+  loadGuildMembers,
+  loadGuilds,
+  loadMyMemberships,
+  loadPublicProfiles,
+  PublicProfile,
+  removeGuildMember,
+  requestJoinGuild,
+  ROLE_LABEL,
+  setGuildMember,
+  updateGuild,
+} from "../services/community";
+import {
+  createGuildMembership,
+  GuildMembership,
+  loadGuildMembership,
+  saveGuildMembership,
+} from "../services/guildService";
 import { HunterPrescriptionItem } from "../services/prescribedWorkout";
 
 interface GuildPanelProps {
@@ -12,36 +35,464 @@ interface GuildPanelProps {
   onSyncPrescriptions?: (items: HunterPrescriptionItem[]) => Promise<void> | void;
   onViewInventory?: () => void;
 }
+
 export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInventory }: GuildPanelProps) {
-  const [membership, setMembership] = useState<GuildMembership | null>(null);
+  const master = isMasterEmail(auth.currentUser?.email);
+  const displayName = auth.currentUser?.displayName || auth.currentUser?.email || `Caçador #${uid.slice(0, 6)}`;
+  const [guilds, setGuilds] = useState<GuildDoc[]>([]);
+  const [myMemberships, setMyMemberships] = useState<GuildMember[]>([]);
+  const [legacy, setLegacy] = useState<GuildMembership | null>(null);
+  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+  const [manageGuildId, setManageGuildId] = useState<string | null>(null);
+  const [members, setMembers] = useState<GuildMember[]>([]);
+  const [showAll, setShowAll] = useState(false);
+  const [showGuidance, setShowGuidance] = useState(false);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  const [showGuidance, setShowGuidance] = useState(false);
-  const guilds = useMemo(() => { const active = SEED_GUILDS.filter((guild) => guild.ativa); const region = active.filter((guild) => guild.regiao === regiao); return showAll ? active : region.length ? region : active; }, [regiao, showAll]);
-  const refresh = useCallback(async () => { setLoading(true); setError(null); try { const cached = await readCachedGuildMembership(uid); if (cached) setMembership(cached); setMembership(await loadGuildMembership(uid)); } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar o vínculo da guilda."); } finally { setLoading(false); } }, [uid]);
-  useEffect(() => { void refresh(); }, [refresh]);
-  const updateMembership = async (next: GuildMembership | null, message: string) => {
+  const [newGuildName, setNewGuildName] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editPhoto, setEditPhoto] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+
+  const myProfile: PublicProfile = useMemo(
+    () =>
+      profiles.find((person) => person.uid === uid) ?? {
+        uid,
+        displayName,
+        photoURL: auth.currentUser?.photoURL ?? null,
+        regiao,
+        nivel: 1,
+        updatedAt: 0,
+      },
+    [profiles, uid, displayName, regiao]
+  );
+
+  const activeMembership = myMemberships.find((member) => member.status === "active") ?? null;
+  const manageGuild = guilds.find((guild) => guild.guildId === manageGuildId) ?? null;
+  const myRoleInManage = manageGuildId
+    ? myMemberships.find((member) => member.guildId === manageGuildId && member.status === "active")?.role ?? null
+    : null;
+  const canManage = master || myRoleInManage === "owner";
+  const canStaff = canManage || myRoleInManage === "professor";
+
+  const visibleGuilds = useMemo(() => {
+    const region = guilds.filter((guild) => guild.regiao === regiao);
+    return showAll ? guilds : region.length ? region : guilds;
+  }, [guilds, regiao, showAll]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (master) await ensureSeedGuilds().catch(() => undefined);
+      const [guildList, mine, legacyMembership, people] = await Promise.all([
+        loadGuilds(),
+        loadMyMemberships(uid).catch(() => [] as GuildMember[]),
+        loadGuildMembership(uid),
+        loadPublicProfiles().catch(() => [] as PublicProfile[]),
+      ]);
+      setGuilds(guildList);
+      setMyMemberships(mine);
+      setLegacy(legacyMembership);
+      setProfiles(people);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar as guildas.");
+    } finally {
+      setLoading(false);
+    }
+  }, [master, uid]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!manageGuild) return;
+    setEditName(manageGuild.nome);
+    setEditPhoto(manageGuild.photoURL ?? "");
+    setEditDesc(manageGuild.descricao);
+    void loadGuildMembers(manageGuild.guildId)
+      .then(setMembers)
+      .catch(() => setMembers([]));
+  }, [manageGuildId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (action: () => Promise<void>, success: string) => {
     if (updating || saving) return;
-    setUpdating(true); setError(null); setNotice(null); setMembership(next);
-    try { await saveGuildMembership(uid, next); setNotice(message); }
-    catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Falha ao salvar a guilda."); }
-    finally { setUpdating(false); }
+    setUpdating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+      setNotice(success);
+      await refresh();
+      if (manageGuildId) setMembers(await loadGuildMembers(manageGuildId).catch(() => []));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Não foi possível concluir.");
+    } finally {
+      setUpdating(false);
+    }
   };
-  const joinGuild = (guild: Guild) => { if (membership?.guildId !== guild.guildId) void updateMembership(createGuildMembership(guild), membership ? `Vínculo alterado para ${guild.nome}.` : `Você entrou na guilda ${guild.nome}.`); };
-  const displayName = auth.currentUser?.displayName || auth.currentUser?.email || `Professor #${uid.slice(0, 6)}`;
-  return <View style={styles.container}>
-    <View style={styles.header}><View><Text style={styles.kicker}>COMUNIDADE</Text><Text style={styles.title}>Guildas</Text></View><TouchableOpacity onPress={() => void refresh()} disabled={loading || updating} style={styles.refresh}><Text style={styles.link}>{loading ? "Carregando…" : "Atualizar"}</Text></TouchableOpacity></View>
-    <Text style={styles.subtitle}>Escolha uma academia para representar seu Caçador. As guildas são um catálogo local; seu vínculo é salvo no seu próprio perfil.</Text>
-    <View style={styles.currentCard}><Text style={styles.currentLabel}>SUA GUILDA</Text>{loading && !membership ? <View style={styles.loading}><ActivityIndicator color="#22D3EE"/><Text style={styles.muted}>Carregando vínculo…</Text></View> : membership ? <><Text style={styles.currentName}>{membership.guildNome}</Text><Text style={styles.meta}>{membership.guildRegiao} • Desde {membership.guildJoinedAt ? new Date(membership.guildJoinedAt).toLocaleDateString() : "—"}</Text><TouchableOpacity style={styles.leaveButton} disabled={updating || saving} onPress={() => void updateMembership(null, "Você saiu da guilda. Seu perfil continua no ranking regional.")}><Text style={styles.leaveText}>{updating ? "Salvando…" : "Sair da guilda"}</Text></TouchableOpacity></> : <Text style={styles.muted}>Sem guilda — escolha uma abaixo para se vincular.</Text>}</View>
-    <View style={styles.memberCard}><Text style={styles.memberTitle}>CAÇADORES DA GUILDA</Text><Text style={styles.muted}>Os perfis de outros Caçadores são privados pelas regras atuais do Firestore. A visão de Professor lista somente informações publicadas voluntariamente no regionalRanking.</Text></View>
-    <View style={styles.listHeader}><Text style={styles.sectionTitle}>{showAll ? "GUILDAS DISPONÍVEIS" : `GUILDAS • ${regiao}`}</Text><TouchableOpacity onPress={() => setShowAll((value) => !value)}><Text style={styles.link}>{showAll ? "Minha região" : "Todas as regiões"}</Text></TouchableOpacity></View>
-    {guilds.map((guild) => { const current = membership?.guildId === guild.guildId; return <View key={guild.guildId} style={[styles.guildCard, current && styles.guildCurrent]}><View style={styles.guildHeader}><Text style={styles.guildName}>{guild.nome}</Text><Text style={styles.badge}>{guild.categoria}</Text></View><Text style={styles.meta}>{guild.regiao}</Text><Text style={styles.description}>{guild.descricao}</Text><TouchableOpacity style={[styles.joinButton, (updating || saving || current) && styles.disabled]} disabled={updating || saving || current} onPress={() => joinGuild(guild)}><Text style={styles.joinText}>{current ? "Guilda atual" : updating ? "Salvando…" : membership ? "Trocar para esta guilda" : "Entrar na guilda"}</Text></TouchableOpacity></View>; })}
-    {notice && <Text style={styles.notice}>{notice}</Text>}{error && <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text><TouchableOpacity onPress={() => void refresh()}><Text style={styles.link}>Recarregar</Text></TouchableOpacity></View>}
-    <View style={styles.guidanceHeader}><View><Text style={styles.title}>Professor e séries</Text><Text style={styles.muted}>Séries prescritas, avaliações e recompensas.</Text></View><TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}><Text style={styles.guidanceToggleText}>{showGuidance ? "Ocultar" : "Abrir"}</Text></TouchableOpacity></View>
-    {showGuidance && <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />}
-  </View>;
+
+  /** Mantém o vínculo antigo (ranking/prescrições) alinhado ao papel novo. */
+  const syncLegacy = async (guild: GuildDoc | null) => {
+    await saveGuildMembership(uid, guild ? createGuildMembership(guild) : null);
+    setLegacy(guild ? createGuildMembership(guild) : null);
+  };
+
+  const handleRequestJoin = (guild: GuildDoc) =>
+    run(async () => {
+      await requestJoinGuild(guild.guildId, myProfile);
+    }, `Pedido enviado para ${guild.nome}. O dono ou um professor precisa aprovar.`);
+
+  const handleLeave = (guild: GuildDoc) =>
+    run(async () => {
+      await removeGuildMember(guild.guildId, uid);
+      if (legacy?.guildId === guild.guildId) await syncLegacy(null);
+    }, `Você saiu de ${guild.nome}.`);
+
+  const handleCreateGuild = () =>
+    run(async () => {
+      if (!newGuildName.trim()) throw new Error("Dê um nome para a academia.");
+      const guild = await createGuild(uid, newGuildName, regiao, "");
+      await setGuildMember(guild.guildId, myProfile, "owner");
+      await syncLegacy(guild);
+      setNewGuildName("");
+      setManageGuildId(guild.guildId);
+    }, "Academia criada. Você é o dono dela.");
+
+  const handleSaveGuildInfo = () => {
+    if (!manageGuild) return;
+    void run(async () => {
+      await updateGuild(manageGuild.guildId, {
+        nome: editName.trim() || manageGuild.nome,
+        descricao: editDesc.trim(),
+        photoURL: editPhoto.trim() || null,
+        // Se o doc da guilda ainda não existe (catálogo inicial), o dono
+        // grava a si mesmo como dono; master preserva o dono atual.
+        ownerUid: manageGuild.ownerUid ?? (master ? null : uid),
+      });
+    }, "Dados da academia atualizados.");
+  };
+
+  const profileOf = (member: GuildMember): PublicProfile =>
+    profiles.find((person) => person.uid === member.uid) ?? {
+      uid: member.uid,
+      displayName: member.displayName,
+      photoURL: member.photoURL,
+      regiao: "",
+      nivel: 1,
+      updatedAt: 0,
+    };
+
+  useEffect(() => {
+    if (!activeMembership || legacy?.guildId === activeMembership.guildId) return;
+    const guild = guilds.find((entry) => entry.guildId === activeMembership.guildId);
+    if (guild) void syncLegacy(guild).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMembership?.guildId, guilds.length]);
+
+  const membershipOf = (guildId: string) => myMemberships.find((member) => member.guildId === guildId) ?? null;
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.kicker}>COMUNIDADE {master ? "• MASTER" : ""}</Text>
+          <Text style={styles.title}>Guildas (academias)</Text>
+        </View>
+        <TouchableOpacity onPress={() => void refresh()} disabled={loading || updating} style={styles.refresh}>
+          <Text style={styles.link}>{loading ? "Carregando…" : "Atualizar"}</Text>
+        </TouchableOpacity>
+      </View>
+      <Text style={styles.subtitle}>
+        Peça para entrar numa academia ou crie a sua. Dono e professores aprovam pedidos, montam séries e avaliam treinos.
+      </Text>
+
+      <View style={styles.currentCard}>
+        <Text style={styles.currentLabel}>SUA GUILDA</Text>
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color="#22D3EE" />
+            <Text style={styles.muted}>Carregando vínculo…</Text>
+          </View>
+        ) : activeMembership ? (
+          <>
+            <Text style={styles.currentName}>
+              {guilds.find((guild) => guild.guildId === activeMembership.guildId)?.nome ?? activeMembership.guildId}
+            </Text>
+            <Text style={styles.meta}>Seu papel: {ROLE_LABEL[activeMembership.role]}</Text>
+          </>
+        ) : legacy ? (
+          <Text style={styles.muted}>
+            Vínculo antigo em {legacy.guildNome}. Peça entrada abaixo para regularizar seu papel na hierarquia nova.
+          </Text>
+        ) : (
+          <Text style={styles.muted}>Sem guilda — peça entrada numa abaixo ou crie sua academia.</Text>
+        )}
+      </View>
+
+      <View style={styles.listHeader}>
+        <Text style={styles.sectionTitle}>{showAll ? "TODAS AS ACADEMIAS" : `ACADEMIAS • ${regiao}`}</Text>
+        <TouchableOpacity onPress={() => setShowAll((value) => !value)}>
+          <Text style={styles.link}>{showAll ? "Minha região" : "Todas as regiões"}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {visibleGuilds.map((guild) => {
+        const mine = membershipOf(guild.guildId);
+        const isOwner = master || guild.ownerUid === uid || mine?.role === "owner";
+        const isStaff = isOwner || (mine?.status === "active" && mine.role === "professor");
+        return (
+          <View key={guild.guildId} style={[styles.guildCard, mine?.status === "active" && styles.guildCurrent]}>
+            <View style={styles.guildHeader}>
+              {guild.photoURL ? <Image source={{ uri: guild.photoURL }} style={styles.guildPhoto} /> : null}
+              <Text style={styles.guildName}>{guild.nome}</Text>
+              <Text style={styles.badge}>{guild.categoria}</Text>
+            </View>
+            <Text style={styles.meta}>
+              {guild.regiao}
+              {mine ? ` • Você: ${ROLE_LABEL[mine.role]}${mine.status === "pending" ? " (aguardando aprovação)" : ""}` : ""}
+            </Text>
+            {!!guild.descricao && <Text style={styles.description}>{guild.descricao}</Text>}
+            <View style={styles.row}>
+              {!mine && (
+                <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={() => void handleRequestJoin(guild)}>
+                  <Text style={styles.joinText}>Solicitar entrada</Text>
+                </TouchableOpacity>
+              )}
+              {mine?.status === "pending" && (
+                <TouchableOpacity style={styles.leaveButton} disabled={updating || saving} onPress={() => void handleLeave(guild)}>
+                  <Text style={styles.leaveText}>Cancelar pedido</Text>
+                </TouchableOpacity>
+              )}
+              {mine?.status === "active" && (
+                <TouchableOpacity style={styles.leaveButton} disabled={updating || saving} onPress={() => void handleLeave(guild)}>
+                  <Text style={styles.leaveText}>Sair da guilda</Text>
+                </TouchableOpacity>
+              )}
+              {isStaff && (
+                <TouchableOpacity
+                  style={styles.manageButton}
+                  onPress={() => setManageGuildId(manageGuildId === guild.guildId ? null : guild.guildId)}
+                >
+                  <Text style={styles.manageText}>{manageGuildId === guild.guildId ? "Fechar gestão" : "Gerenciar"}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        );
+      })}
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>CRIAR MINHA ACADEMIA</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Nome da academia"
+          placeholderTextColor="#64748B"
+          value={newGuildName}
+          onChangeText={setNewGuildName}
+        />
+        <TouchableOpacity style={[styles.joinButton, (updating || saving) && styles.disabled]} disabled={updating || saving} onPress={() => void handleCreateGuild()}>
+          <Text style={styles.joinText}>Criar e ser o dono</Text>
+        </TouchableOpacity>
+      </View>
+
+      {manageGuild && canStaff && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>GESTÃO • {manageGuild.nome.toUpperCase()}</Text>
+          {canManage && (
+            <>
+              <TextInput style={styles.input} placeholder="Nome da academia" placeholderTextColor="#64748B" value={editName} onChangeText={setEditName} />
+              <TextInput
+                style={styles.input}
+                placeholder="Link da foto da academia (opcional)"
+                placeholderTextColor="#64748B"
+                autoCapitalize="none"
+                value={editPhoto}
+                onChangeText={setEditPhoto}
+              />
+              <TextInput style={styles.input} placeholder="Descrição" placeholderTextColor="#64748B" value={editDesc} onChangeText={setEditDesc} />
+              <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={handleSaveGuildInfo}>
+                <Text style={styles.joinText}>Salvar dados da academia</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          <Text style={styles.sectionTitle}>PEDIDOS DE ENTRADA • {members.filter((m) => m.status === "pending").length}</Text>
+          {members.filter((m) => m.status === "pending").length ? (
+            members
+              .filter((m) => m.status === "pending")
+              .map((member) => (
+                <View key={member.uid} style={styles.memberRow}>
+                  <Text style={styles.body}>{member.displayName}</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity
+                      style={styles.smallButton}
+                      disabled={updating}
+                      onPress={() =>
+                        void run(async () => {
+                          await approveGuildMember(member);
+                        }, `${member.displayName} entrou na guilda.`)
+                      }
+                    >
+                      <Text style={styles.smallButtonText}>Aprovar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.ghostButton}
+                      disabled={updating}
+                      onPress={() => void run(() => removeGuildMember(manageGuild.guildId, member.uid), "Pedido recusado.")}
+                    >
+                      <Text style={styles.ghostText}>Recusar</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+          ) : (
+            <Text style={styles.muted}>Nenhum pedido aguardando.</Text>
+          )}
+
+          <Text style={styles.sectionTitle}>MEMBROS • {members.filter((m) => m.status === "active").length}</Text>
+          {members
+            .filter((m) => m.status === "active")
+            .map((member) => (
+              <View key={member.uid} style={styles.memberRow}>
+                <View style={styles.memberInfo}>
+                  <Text style={styles.body}>{member.displayName}</Text>
+                  <Text style={styles.meta}>{ROLE_LABEL[member.role]}</Text>
+                </View>
+                <View style={styles.row}>
+                  {canManage && member.role !== "professor" && (
+                    <TouchableOpacity
+                      style={styles.smallButton}
+                      disabled={updating}
+                      onPress={() => void run(() => setGuildMember(manageGuild.guildId, profileOf(member), "professor"), `${member.displayName} agora é professor.`)}
+                    >
+                      <Text style={styles.smallButtonText}>Tornar professor</Text>
+                    </TouchableOpacity>
+                  )}
+                  {canManage && member.role === "professor" && (
+                    <TouchableOpacity
+                      style={styles.smallButton}
+                      disabled={updating}
+                      onPress={() => void run(() => setGuildMember(manageGuild.guildId, profileOf(member), "aluno"), `${member.displayName} voltou a aluno.`)}
+                    >
+                      <Text style={styles.smallButtonText}>Remover professor</Text>
+                    </TouchableOpacity>
+                  )}
+                  {master && member.role !== "owner" && (
+                    <TouchableOpacity
+                      style={styles.smallButton}
+                      disabled={updating}
+                      onPress={() =>
+                        void run(async () => {
+                          await setGuildMember(manageGuild.guildId, profileOf(member), "owner");
+                          await updateGuild(manageGuild.guildId, { ownerUid: member.uid });
+                        }, `${member.displayName} agora é dono da academia.`)
+                      }
+                    >
+                      <Text style={styles.smallButtonText}>Tornar dono</Text>
+                    </TouchableOpacity>
+                  )}
+                  {(canManage || member.role === "aluno") && member.uid !== uid && (
+                    <TouchableOpacity
+                      style={styles.ghostButton}
+                      disabled={updating}
+                      onPress={() => void run(() => removeGuildMember(manageGuild.guildId, member.uid), `${member.displayName} removido da guilda.`)}
+                    >
+                      <Text style={styles.ghostText}>Remover</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            ))}
+
+          <Text style={styles.sectionTitle}>ADICIONAR ALUNO</Text>
+          {profiles.filter((person) => !members.some((m) => m.uid === person.uid)).length ? (
+            profiles
+              .filter((person) => !members.some((m) => m.uid === person.uid))
+              .map((person) => (
+                <View key={person.uid} style={styles.memberRow}>
+                  <Text style={styles.body}>{person.displayName}</Text>
+                  <TouchableOpacity
+                    style={styles.smallButton}
+                    disabled={updating}
+                    onPress={() => void run(() => setGuildMember(manageGuild.guildId, person, "aluno"), `${person.displayName} adicionado como aluno.`)}
+                  >
+                    <Text style={styles.smallButtonText}>Adicionar</Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+          ) : (
+            <Text style={styles.muted}>Todas as pessoas cadastradas já estão nesta guilda.</Text>
+          )}
+        </View>
+      )}
+
+      {notice && <Text style={styles.notice}>{notice}</Text>}
+      {error && <Text style={styles.errorText}>{error}</Text>}
+
+      <View style={styles.guidanceHeader}>
+        <View>
+          <Text style={styles.title}>Professor e séries</Text>
+          <Text style={styles.muted}>Séries prescritas, avaliações e recompensas.</Text>
+        </View>
+        <TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}>
+          <Text style={styles.guidanceToggleText}>{showGuidance ? "Ocultar" : "Abrir"}</Text>
+        </TouchableOpacity>
+      </View>
+      {showGuidance && (
+        <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />
+      )}
+    </View>
+  );
 }
-const styles = StyleSheet.create({ container: { gap: 12, paddingVertical: 8 }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "900", letterSpacing: 1.4 }, title: { color: "#F8FAFC", fontSize: 20, fontWeight: "900" }, subtitle: { color: "#94A3B8", fontSize: 13, lineHeight: 19 }, currentCard: { gap: 7, padding: 14, borderRadius: 8, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.3)" }, currentLabel: { color: "#22D3EE", fontWeight: "900", fontSize: 11 }, currentName: { color: "#F8FAFC", fontWeight: "900", fontSize: 17 }, meta: { color: "#94A3B8", fontSize: 12 }, muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 }, loading: { flexDirection: "row", gap: 8, alignItems: "center" }, memberCard: { gap: 6, padding: 12, borderWidth: 1, borderColor: "#26364A", borderRadius: 8, backgroundColor: "#0B1728" }, memberTitle: { color: "#E2E8F0", fontSize: 12, fontWeight: "900" }, listHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 }, sectionTitle: { color: "#E2E8F0", fontWeight: "900", fontSize: 12 }, link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 }, guildCard: { gap: 7, padding: 13, borderRadius: 8, borderWidth: 1, borderColor: "#26364A", backgroundColor: "#0B1728" }, guildCurrent: { borderColor: "#22D3EE" }, guildHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, guildName: { color: "#F8FAFC", fontWeight: "900", flexShrink: 1 }, badge: { color: "#67E8F9", fontSize: 10, fontWeight: "800" }, description: { color: "#CBD5E1", fontSize: 12, lineHeight: 18 }, joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center" }, joinText: { color: "#06101B", fontWeight: "900", fontSize: 12 }, leaveButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#64748B", padding: 8, borderRadius: 6 }, leaveText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 }, disabled: { opacity: 0.5 }, notice: { color: "#67E8F9", padding: 9, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 }, errorBox: { gap: 6, padding: 10, backgroundColor: "rgba(248,113,113,0.12)", borderWidth: 1, borderColor: "#F87171", borderRadius: 6 }, errorText: { color: "#FCA5A5", fontSize: 12 }, refresh: { padding: 8 }, guidanceHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: "#26364A" }, guidanceToggle: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 7 }, guidanceToggleText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 } });
+
+const styles = StyleSheet.create({
+  container: { gap: 12, paddingVertical: 8 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "900", letterSpacing: 1.4 },
+  title: { color: "#F8FAFC", fontSize: 20, fontWeight: "900" },
+  subtitle: { color: "#94A3B8", fontSize: 13, lineHeight: 19 },
+  currentCard: { gap: 7, padding: 14, borderRadius: 8, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.3)" },
+  currentLabel: { color: "#22D3EE", fontWeight: "900", fontSize: 11 },
+  currentName: { color: "#F8FAFC", fontWeight: "900", fontSize: 17 },
+  meta: { color: "#94A3B8", fontSize: 12 },
+  muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 },
+  body: { color: "#E2E8F0", fontSize: 14 },
+  loading: { flexDirection: "row", gap: 8, alignItems: "center" },
+  listHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 },
+  sectionTitle: { color: "#E2E8F0", fontWeight: "900", fontSize: 12 },
+  link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 },
+  guildCard: { gap: 7, padding: 13, borderRadius: 8, borderWidth: 1, borderColor: "#26364A", backgroundColor: "#0B1728" },
+  guildCurrent: { borderColor: "#22D3EE" },
+  guildHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  guildPhoto: { width: 40, height: 40, borderRadius: 20 },
+  guildName: { color: "#F8FAFC", fontWeight: "900", flexShrink: 1, flex: 1 },
+  badge: { color: "#67E8F9", fontSize: 10, fontWeight: "800" },
+  description: { color: "#CBD5E1", fontSize: 12, lineHeight: 18 },
+  row: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
+  joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center" },
+  joinText: { color: "#06101B", fontWeight: "900", fontSize: 12 },
+  leaveButton: { borderWidth: 1, borderColor: "#64748B", padding: 9, borderRadius: 6 },
+  leaveText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
+  manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6 },
+  manageText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
+  disabled: { opacity: 0.5 },
+  card: { gap: 10, padding: 14, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10 },
+  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
+  input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
+  memberRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
+  memberInfo: { flex: 1, minWidth: 120, gap: 2 },
+  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7 },
+  smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
+  ghostButton: { paddingHorizontal: 8, paddingVertical: 7 },
+  ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
+  notice: { color: "#67E8F9", padding: 9, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
+  errorText: { color: "#FCA5A5", fontSize: 12 },
+  refresh: { padding: 8 },
+  guidanceHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: "#26364A" },
+  guidanceToggle: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 7 },
+  guidanceToggleText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
+});

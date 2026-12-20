@@ -21,12 +21,24 @@ import {
   PrescriptionStatus,
   reconcileHunterPrescribedState,
   ReviewOutcome,
-  saveCoachEnabled,
   savePrescribedWorkout,
+  deletePrescribedWorkout,
+  loadMyPrescriptions,
   savePrescriptionExecution,
   submitPrescriptionReview,
 } from "../services/prescribedWorkout";
 import { DropRewardBanner } from "./DropRewardBanner";
+import { auth } from "../firebaseConfig";
+import {
+  canPrescribe,
+  GuildRole,
+  isMasterEmail,
+  loadGuildMembers,
+  loadMyGuildRole,
+  loadMyMemberships,
+  loadGuilds,
+  ROLE_LABEL,
+} from "../services/community";
 
 interface Props {
   uid: string;
@@ -140,6 +152,11 @@ function mergeDraftIntoExecution(
 export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInventory }: Props) {
   const [membership, setMembership] = useState<GuildMembership | null>(null);
   const [enabled, setEnabled] = useState(false);
+  const [role, setRole] = useState<GuildRole | null>(null);
+  const [legacyCoach, setLegacyCoach] = useState(false);
+  const [myPrescriptions, setMyPrescriptions] = useState<PrescribedWorkout[]>([]);
+  const [openSection, setOpenSection] = useState<"prescrever" | "avaliar" | "historico" | "minhas">("prescrever");
+  const master = isMasterEmail(auth.currentUser?.email);
   const [hunters, setHunters] = useState<GuildHunter[]>([]);
   const [prescriptions, setPrescriptions] = useState<HunterPrescriptionItem[]>([]);
   const [pendingReviews, setPendingReviews] = useState<CoachReviewQueueItem[]>([]);
@@ -189,23 +206,61 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
     setLoading(true);
     setError(null);
     try {
-      const [guild, role, assigned] = await Promise.all([
+      const [guild, legacy, assigned] = await Promise.all([
         loadGuildMembership(uid),
         loadCoachEnabled(uid),
         loadHunterPrescriptions(uid),
       ]);
-      setMembership(guild);
-      setEnabled(role);
+      let effectiveGuild = guild;
+      if (!effectiveGuild) {
+        const mine = await loadMyMemberships(uid).catch(() => []);
+        const active = mine.find((entry) => entry.status === "active");
+        if (active) {
+          const guildDoc = (await loadGuilds().catch(() => [])).find((entry) => entry.guildId === active.guildId);
+          effectiveGuild = {
+            guildId: active.guildId,
+            guildNome: guildDoc?.nome ?? active.guildId,
+            guildRegiao: guildDoc?.regiao ?? "",
+            guildJoinedAt: active.requestedAt,
+          };
+        }
+      }
+      setMembership(effectiveGuild);
+      setLegacyCoach(legacy);
       setPrescriptions(assigned);
+      const member = effectiveGuild ? await loadMyGuildRole(effectiveGuild.guildId, uid).catch(() => null) : null;
+      setRole(member?.status === "active" ? member.role : null);
+      const canCoach = canPrescribe(member?.role ?? null, member?.status ?? null, master);
+      setEnabled(canCoach);
 
-      if (guild) {
-        const guildHunters = await loadGuildHunters(guild.guildId);
-        setHunters(guildHunters);
-        if (role) {
+      if (effectiveGuild) {
+        const guild = effectiveGuild;
+        const [rankingHunters, guildMembers] = await Promise.all([
+          loadGuildHunters(guild.guildId).catch(() => [] as GuildHunter[]),
+          loadGuildMembers(guild.guildId).catch(() => []),
+        ]);
+        const byUid = new Map(rankingHunters.map((hunter) => [hunter.uid, hunter]));
+        guildMembers
+          .filter((entry) => entry.status === "active")
+          .forEach((entry) => {
+            if (!byUid.has(entry.uid)) {
+              byUid.set(entry.uid, {
+                uid: entry.uid,
+                name: entry.displayName,
+                level: 1,
+                rankTitle: ROLE_LABEL[entry.role],
+                guildId: guild.guildId,
+              });
+            }
+          });
+        setHunters([...byUid.values()].sort((a, b) => a.name.localeCompare(b.name)));
+        if (canCoach) {
+          setMyPrescriptions(await loadMyPrescriptions(uid).catch(() => []));
           const queue = await loadGuildReviews(guild.guildId, uid);
           setPendingReviews(queue.pending);
           setEvaluatedReviews(queue.evaluated);
         } else {
+          setMyPrescriptions([]);
           setPendingReviews([]);
           setEvaluatedReviews([]);
         }
@@ -227,25 +282,6 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
     void refresh();
   }, [refresh]);
 
-  const toggleCoach = async () => {
-    if (!membership) {
-      setError("Vincule-se a uma guilda antes de ativar o Professor.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await saveCoachEnabled(uid, !enabled);
-      setEnabled(!enabled);
-      setNotice(!enabled ? `Visão de Professor ativada para ${membership.guildNome}.` : "Visão de Professor desativada.");
-      if (!enabled) await refresh();
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Não foi possível alterar o papel.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const addExercise = () => {
     if (!selectedExercise) {
@@ -286,7 +322,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
 
   const sendPrescription = async () => {
     if (!enabled || !membership) {
-      setError("Ative o Professor e vincule uma guilda.");
+      setError("Você precisa ser dono ou professor da guilda (ou master) para prescrever.");
       return;
     }
     if (!selectedHunter) {
@@ -397,6 +433,22 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
     }
   };
 
+  const handleDeletePrescription = async (workout: PrescribedWorkout) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await deletePrescribedWorkout(uid, workout.id);
+      setNotice(`Série "${workout.title}" removida.`);
+      await refresh();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Não foi possível remover a série.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleEvaluate = async (item: CoachReviewQueueItem, outcome: ReviewOutcome) => {
     if (saving) return;
     setSaving(true);
@@ -456,21 +508,51 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>PAPEL E VÍNCULO</Text>
-        <Text style={styles.body}>{membership ? `${membership.guildNome} • ${membership.guildRegiao}` : "Sem guilda vinculada."}</Text>
-        <TouchableOpacity
-          style={[styles.primaryButton, (!membership || saving) && styles.disabled]}
-          onPress={() => void toggleCoach()}
-          disabled={!membership || saving}
-        >
-          <Text style={styles.primaryText}>{saving ? "SALVANDO…" : enabled ? "DESATIVAR PROFESSOR" : "ATIVAR PROFESSOR"}</Text>
-        </TouchableOpacity>
+        <Text style={styles.cardTitle}>SEU PAPEL</Text>
+        <Text style={styles.body}>
+          {master
+            ? "Master — acesso total a todas as guildas."
+            : role
+              ? `${ROLE_LABEL[role]}${membership ? ` em ${membership.guildNome}` : ""}.`
+              : membership
+                ? `Aluno em ${membership.guildNome}. Prescrever e avaliar é papel do dono e dos professores.`
+                : "Sem guilda vinculada. Entre numa academia na lista acima."}
+        </Text>
+        {!enabled && legacyCoach && (
+          <Text style={styles.muted}>
+            Você tinha o papel de professor antigo ativado por conta própria. Na hierarquia nova, quem concede é o dono da academia ou o master.
+          </Text>
+        )}
       </View>
 
-      {enabled && membership && (
+      {enabled && (
+        <View style={styles.sectionRow}>
+          {(
+            [
+              { key: "prescrever", label: "Prescrever" },
+              { key: "avaliar", label: `Avaliar (${pendingReviews.length})` },
+              { key: "historico", label: "Histórico" },
+              { key: "minhas", label: "Minhas séries" },
+            ] as const
+          ).map((section) => (
+            <TouchableOpacity
+              key={section.key}
+              style={[styles.sectionBtn, openSection === section.key && styles.sectionBtnActive]}
+              onPress={() => setOpenSection(section.key)}
+            >
+              <Text style={[styles.sectionBtnText, openSection === section.key && styles.sectionBtnTextActive]}>
+                {openSection === section.key ? "▾ " : "▸ "}
+                {section.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {enabled && membership && openSection === "prescrever" && (
         <>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>CAÇADORES DA GUILDA • {hunters.length}</Text>
+            <Text style={styles.cardTitle}>ALUNOS DA GUILDA • {hunters.length}</Text>
             {hunters.length ? (
               hunters
                 .filter((hunter) => hunter.uid !== uid)
@@ -557,6 +639,30 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           </View>
 
           <View style={styles.card}>
+            <Text style={styles.cardTitle}>SÉRIES QUE VOCÊ PRESCREVEU • {myPrescriptions.length}</Text>
+            {myPrescriptions.length ? (
+              myPrescriptions.map((workout) => (
+                <View key={workout.id} style={styles.hunterRow}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.body}>{workout.title}</Text>
+                    <TouchableOpacity disabled={saving} onPress={() => void handleDeletePrescription(workout)}>
+                      <Text style={styles.link}>Excluir</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.muted}>
+                    Para {workout.hunterName} • {workout.exercises.length} exercícios • {new Date(workout.createdAt).toLocaleDateString()}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>Você ainda não prescreveu nenhuma série.</Text>
+            )}
+          </View>
+        </>
+      )}
+
+      {enabled && membership && openSection === "avaliar" && (
+          <View style={styles.card}>
             <Text style={styles.cardTitle}>FILA DE AVALIAÇÃO • {pendingReviews.length}</Text>
             {lastCoachReview && (
               <View style={styles.reviewSummaryBox}>
@@ -639,7 +745,9 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
               <Text style={styles.muted}>Nenhuma execução aguardando avaliação.</Text>
             )}
           </View>
+      )}
 
+      {enabled && membership && openSection === "historico" && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>AVALIAÇÕES REALIZADAS • {evaluatedReviews.length}</Text>
             {evaluatedReviews.length ? (
@@ -672,11 +780,11 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
               <Text style={styles.muted}>Nenhuma avaliação registrada ainda.</Text>
             )}
           </View>
-        </>
       )}
 
+      {(!enabled || openSection === "minhas") && (
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>SÉRIES PRESCRITAS PARA ESTA CONTA</Text>
+        <Text style={styles.cardTitle}>MINHAS SÉRIES PRESCRITAS</Text>
         {prescriptions.length ? (
           prescriptions.map(({ workout, execution, review, effectiveStatus }) => {
             const isEditable = effectiveStatus === "assigned" || effectiveStatus === "in_progress";
@@ -965,6 +1073,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           <Text style={styles.muted}>Nenhuma série prescrita para esta conta.</Text>
         )}
       </View>
+      )}
 
       {notice && <Text style={styles.notice}>{notice}</Text>}
       {error && (
@@ -1042,5 +1151,10 @@ const styles = StyleSheet.create({
   replaceToggle: { borderWidth: 1, borderColor: "#64748B", backgroundColor: "#0F172A", padding: 10, borderRadius: 7 },
   replaceToggleActive: { borderColor: "#22D3EE", backgroundColor: "rgba(34,211,238,0.16)" },
   replaceToggleText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
+  sectionRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  sectionBtn: { flexGrow: 1, paddingHorizontal: 10, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" },
+  sectionBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" },
+  sectionBtnText: { color: "#CBD5E1", fontSize: 12, fontWeight: "800" },
+  sectionBtnTextActive: { color: "#ECFEFF" },
   replaceNotice: { color: "#FDE68A", fontSize: 12, lineHeight: 18 },
 });

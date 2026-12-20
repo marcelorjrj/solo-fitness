@@ -458,6 +458,37 @@ export async function savePrescribedWorkout(workout: PrescribedWorkout): Promise
   }
 }
 
+/** Séries que esta conta prescreveu (vivem no doc regionalRanking dela). */
+export async function loadMyPrescriptions(coachUid: string): Promise<PrescribedWorkout[]> {
+  const snapshot = await withTimeout(
+    getDoc(doc(db, "regionalRanking", coachUid)),
+    "Não foi possível carregar suas séries prescritas."
+  );
+  if (!snapshot.exists()) return [];
+  return parseList(snapshot.data().coachPrescriptions, parsePrescription).sort(
+    (a, b) => b.createdAt - a.createdAt
+  );
+}
+
+/** Remove uma série prescrita por esta conta. */
+export async function deletePrescribedWorkout(coachUid: string, prescriptionId: string): Promise<void> {
+  const ref = doc(db, "regionalRanking", coachUid);
+  const snapshot = await withTimeout(getDoc(ref), "Não foi possível carregar suas séries prescritas.");
+  if (!snapshot.exists()) return;
+  const data = snapshot.data();
+  const existing = parseList(data.coachPrescriptions, parsePrescription);
+  const next = existing.filter((entry) => entry.id !== prescriptionId);
+  const recipients = [...new Set(next.map((entry) => entry.hunterUid))];
+  await withTimeout(
+    setDoc(
+      ref,
+      { uid: coachUid, coachPrescriptions: sanitize(next), prescriptionRecipientUids: recipients },
+      { merge: true }
+    ),
+    "Não foi possível remover a série."
+  );
+}
+
 export async function savePrescriptionExecution(execution: PrescriptionExecution): Promise<void> {
   try {
     const ref = doc(db, "regionalRanking", execution.hunterUid);

@@ -12,6 +12,8 @@ import { RegionalRankingPanel } from "../components/RegionalRankingPanel";
 import { FreeWorkoutPanel } from "../components/FreeWorkoutPanel";
 import { RunningPanel } from "../components/RunningPanel";
 import { GuildPanel } from "../components/GuildPanel";
+import { PeoplePanel } from "../components/PeoplePanel";
+import { ensurePublicProfile, ensureSeedGuilds, isMasterEmail } from "../services/community";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
 import { getRarityMeta } from "../services/itemDrops";
@@ -32,7 +34,8 @@ function getFirebaseErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível sincronizar com a nuvem.";
 }
 
-type ActiveTab = "inicio" | "treinar" | "guilda" | "inventario" | "ranking";
+type ActiveTab = "inicio" | "treinar" | "guilda" | "inventario" | "pessoas";
+type PeopleMode = "pessoas" | "ranking";
 type TrainMode = "missoes" | "livre" | "corrida";
 
 export function SoloRpgScreen() {
@@ -43,6 +46,7 @@ export function SoloRpgScreen() {
   const [cloudStatus, setCloudStatus] = useState<"saved" | "saving" | "offline">("saved");
   const [activeTab, setActiveTab] = useState<ActiveTab>("inicio");
   const [trainMode, setTrainMode] = useState<TrainMode>("missoes");
+  const [peopleMode, setPeopleMode] = useState<PeopleMode>("pessoas");
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const playerRef = useRef(player);
@@ -107,6 +111,16 @@ export function SoloRpgScreen() {
         setPlayer(loaded.state); setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
         void syncRegionalRankingEntry(currentUser.uid, loaded.state, currentUser.displayName || currentUser.email || undefined);
+        void ensurePublicProfile({
+          uid: currentUser.uid,
+          displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+          photoURL: currentUser.photoURL ?? null,
+          regiao: loaded.state.regiao,
+          nivel: loaded.state.nivel,
+        }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
+        if (isMasterEmail(currentUser.email)) {
+          void ensureSeedGuilds().catch((seedError) => console.warn("[SoloRpgScreen] Guildas iniciais não semeadas:", seedError));
+        }
         void syncPrescriptions(currentUser, true);
       } catch (error) {
         setCloudStatus("offline"); setSystemBanner(`Erro ao carregar ficha do jogador. ${getFirebaseErrorMessage(error)}`);
@@ -159,7 +173,7 @@ export function SoloRpgScreen() {
   if (loadingState) return <SafeAreaView style={styles.container}><View style={styles.centerBox}><Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text></View></SafeAreaView>;
 
   const tabs: Array<{ key: ActiveTab; label: string }> = [
-    { key: "inicio", label: "Início" }, { key: "treinar", label: "Treinar" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Itens" }, { key: "ranking", label: "Ranking" },
+    { key: "inicio", label: "Início" }, { key: "treinar", label: "Treinar" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Itens" }, { key: "pessoas", label: "Pessoas" },
   ];
   const trainModes: Array<{ key: TrainMode; label: string; hint: string }> = [
     { key: "missoes", label: "Missões", hint: "Desafios do dia e treino sugerido" },
@@ -256,7 +270,31 @@ export function SoloRpgScreen() {
           />
         )}
         {activeTab === "inventario" && <InventoryMarketPanel player={player} onUpdatePlayer={handleInventoryUpdate} />}
-        {activeTab === "ranking" && user && <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onChangeRegion={handleChangeRegion} />}
+        {activeTab === "pessoas" && user && (
+          <View style={styles.sectionGap}>
+            <View style={styles.segmentRow}>
+              {(
+                [
+                  { key: "pessoas", label: "Pessoas", hint: "Amigos e mensagens" },
+                  { key: "ranking", label: "Ranking", hint: "Caçadores da região" },
+                ] as const
+              ).map((mode) => {
+                const selected = peopleMode === mode.key;
+                return (
+                  <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && styles.segmentBtnActive]} onPress={() => setPeopleMode(mode.key)}>
+                    <Text style={[styles.segmentText, selected && styles.segmentTextActive]}>{mode.label}</Text>
+                    <Text style={styles.segmentHint}>{mode.hint}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {peopleMode === "pessoas" ? (
+              <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} />
+            ) : (
+              <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onChangeRegion={handleChangeRegion} />
+            )}
+          </View>
+        )}
       </View>
     </ScrollView>
   </SafeAreaView>;

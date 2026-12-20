@@ -2,16 +2,132 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    // Conta master (confirmada). Mesmo e-mail de MASTER_EMAILS em src/services/community.ts
+    function isMaster() {
+      return signedIn() && request.auth.token.email in ["marcelonogueirabarros@gmail.com"];
+    }
+    function memberData(guildId, uid) {
+      return get(/databases/$(database)/documents/guildMembers/$(guildId + "_" + uid)).data;
+    }
+    function hasMemberDoc(guildId, uid) {
+      return exists(/databases/$(database)/documents/guildMembers/$(guildId + "_" + uid));
+    }
+    function isActiveRole(guildId, roles) {
+      return signedIn() && hasMemberDoc(guildId, request.auth.uid)
+        && memberData(guildId, request.auth.uid).status == "active"
+        && memberData(guildId, request.auth.uid).role in roles;
+    }
+    function isGuildOwner(guildId) {
+      return isMaster() || isActiveRole(guildId, ["owner"])
+        || (signedIn()
+          && exists(/databases/$(database)/documents/guilds/$(guildId))
+          && get(/databases/$(database)/documents/guilds/$(guildId)).data.ownerUid == request.auth.uid);
+    }
+    function isGuildStaff(guildId) {
+      return isGuildOwner(guildId) || isActiveRole(guildId, ["professor"]);
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if signedIn() && (request.auth.uid == userId || isMaster());
+      allow write: if signedIn() && request.auth.uid == userId;
     }
 
     match /regionalRanking/{userId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.uid == request.auth.uid;
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && ((request.auth.uid == userId && request.resource.data.uid == request.auth.uid) || isMaster());
+      allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
+    }
+
+    match /publicProfiles/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && (request.auth.uid == userId || isMaster())
+        && request.resource.data.uid == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80;
+      allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
+    }
+
+    match /guilds/{guildId} {
+      allow read: if signedIn();
+      allow create: if isMaster()
+        || (signedIn() && request.resource.data.ownerUid == request.auth.uid);
+      allow update: if isGuildOwner(guildId)
+        && (isMaster() || request.resource.data.ownerUid == resource.data.ownerUid);
+      allow delete: if isMaster();
+    }
+
+    match /guildMembers/{memberId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && memberId == request.resource.data.guildId + "_" + request.resource.data.uid
+        && (
+          (request.resource.data.uid == request.auth.uid
+            && request.resource.data.role == "aluno"
+            && request.resource.data.status == "pending")
+          || (isActiveRole(request.resource.data.guildId, ["professor"])
+            && request.resource.data.role == "aluno"
+            && request.resource.data.status == "active")
+          || isGuildOwner(request.resource.data.guildId)
+        );
+      allow update: if signedIn()
+        && memberId == resource.data.guildId + "_" + resource.data.uid
+        && request.resource.data.guildId == resource.data.guildId
+        && request.resource.data.uid == resource.data.uid
+        && (
+          isGuildOwner(resource.data.guildId)
+          || (isActiveRole(resource.data.guildId, ["professor"])
+            && resource.data.role == "aluno"
+            && request.resource.data.role == "aluno"
+            && request.resource.data.status == "active")
+        );
+      allow delete: if signedIn() && (
+        resource.data.uid == request.auth.uid
+        || isGuildOwner(resource.data.guildId)
+        || (isActiveRole(resource.data.guildId, ["professor"]) && resource.data.role == "aluno")
+      );
+    }
+
+    match /connections/{pairId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members.size() == 2
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == "pending";
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && resource.data.requestedBy != request.auth.uid
+        && request.resource.data.status == "accepted"
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.requestedBy == resource.data.requestedBy;
+      allow delete: if signedIn() && request.auth.uid in resource.data.members;
+    }
+
+    match /conversations/{pairId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members.size() == 2
+        && request.auth.uid in request.resource.data.members;
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && request.resource.data.members == resource.data.members;
+      allow delete: if isMaster();
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(pairId)).data.members;
+        allow create: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(pairId)).data.members
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 1000;
+        allow update, delete: if isMaster();
+      }
     }
   }
 }
