@@ -75,14 +75,21 @@ service cloud.firestore {
       allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
     }
 
-    // Guildas (academias)
+    // Guildas (academias). Academia criada por usuário comum nasce
+    // "pending" e só o master verifica/libera. Dono ou master exclui.
     match /guilds/{guildId} {
       allow read: if signedIn();
       allow create: if isMaster()
-        || (signedIn() && request.resource.data.ownerUid == request.auth.uid);
+        || (signedIn()
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.verificationStatus == "pending");
       allow update: if isGuildOwner(guildId)
-        && (isMaster() || request.resource.data.ownerUid == resource.data.ownerUid);
-      allow delete: if isMaster();
+        && (isMaster() || request.resource.data.ownerUid == resource.data.ownerUid)
+        && (isMaster()
+          || request.resource.data.get("verificationStatus", "verified")
+            == resource.data.get("verificationStatus", "verified"));
+      allow delete: if isMaster()
+        || (signedIn() && resource.data.ownerUid == request.auth.uid);
     }
 
     // Vínculos de membros da guilda (ID esperado: `${guildId}_${uid}`)
@@ -110,10 +117,20 @@ service cloud.firestore {
         && (
           isGuildOwner(resource.data.guildId)
           || (
+            // Aluno pede/cancela reconhecimento como professor, sem mudar papel.
+            resource.data.uid == request.auth.uid
+            && resource.data.status == "active"
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.professorRequest is bool
+          )
+          || (
             isActiveRole(resource.data.guildId, ["professor"])
             && resource.data.role == "aluno"
             && request.resource.data.role == "aluno"
             && request.resource.data.status == "active"
+            && request.resource.data.get("professorRequest", false)
+              == resource.data.get("professorRequest", false)
           )
         );
       allow delete: if signedIn() && (
@@ -155,7 +172,9 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isMaster();
+      allow delete: if isMaster()
+        || (signedIn() && resource.data.coachUid == request.auth.uid)
+        || isGuildOwner(resource.data.guildId);
     }
 
     // Conexões entre usuários

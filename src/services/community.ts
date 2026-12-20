@@ -49,6 +49,8 @@ export interface PublicProfile {
 export interface GuildDoc extends Guild {
   ownerUid: string | null;
   photoURL: string | null;
+  /** "pending" até o master confirmar que é uma academia de verdade. */
+  verificationStatus: "pending" | "verified";
 }
 
 export interface GuildMember {
@@ -60,6 +62,8 @@ export interface GuildMember {
   photoURL: string | null;
   requestedAt: number;
   updatedAt: number;
+  /** Aluno pediu para ser reconhecido como professor; dono/master aprova. */
+  professorRequest?: boolean;
 }
 
 export interface Connection {
@@ -138,7 +142,7 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
 // ---------- Guildas (academias) ----------
 
 function seedAsDoc(guild: Guild): GuildDoc {
-  return { ...guild, ownerUid: null, photoURL: null };
+  return { ...guild, ownerUid: null, photoURL: null, verificationStatus: "verified" };
 }
 
 /** Cria os docs das guildas iniciais (só o master consegue, pelas regras). */
@@ -168,6 +172,7 @@ export async function loadGuilds(): Promise<GuildDoc[]> {
         categoria: str(data.categoria, base?.categoria ?? "Mista"),
         ownerUid: typeof data.ownerUid === "string" ? data.ownerUid : null,
         photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
+        verificationStatus: data.verificationStatus === "pending" ? "pending" : "verified",
       });
     });
   } catch (error) {
@@ -176,7 +181,13 @@ export async function loadGuilds(): Promise<GuildDoc[]> {
   return [...byId.values()].filter((guild) => guild.ativa).sort((a, b) => a.nome.localeCompare(b.nome));
 }
 
-export async function createGuild(ownerUid: string, nome: string, regiao: string, descricao: string): Promise<GuildDoc> {
+export async function createGuild(
+  ownerUid: string,
+  nome: string,
+  regiao: string,
+  descricao: string,
+  verified = false
+): Promise<GuildDoc> {
   const guildId = `guilda-${ownerUid.slice(0, 6)}-${Date.now().toString(36)}`;
   const guild: GuildDoc = {
     guildId,
@@ -187,6 +198,8 @@ export async function createGuild(ownerUid: string, nome: string, regiao: string
     categoria: "Academia",
     ownerUid,
     photoURL: null,
+    // Academia criada por usuário comum só vale depois que o master verifica.
+    verificationStatus: verified ? "verified" : "pending",
   };
   await setDoc(doc(db, "guilds", guildId), { ...guild, updatedAt: Date.now() });
   return guild;
@@ -194,9 +207,21 @@ export async function createGuild(ownerUid: string, nome: string, regiao: string
 
 export async function updateGuild(
   guildId: string,
-  patch: Partial<Pick<GuildDoc, "nome" | "descricao" | "photoURL" | "ownerUid">>
+  patch: Partial<Pick<GuildDoc, "nome" | "descricao" | "photoURL" | "ownerUid" | "verificationStatus">>
 ): Promise<void> {
   await setDoc(doc(db, "guilds", guildId), { ...patch, guildId, updatedAt: Date.now() }, { merge: true });
+}
+
+/** Master confirma que a academia é de verdade e libera a guilda. */
+export async function approveGuild(guildId: string): Promise<void> {
+  await updateGuild(guildId, { verificationStatus: "verified" });
+}
+
+/** Exclui a guilda e todos os vínculos de membros dela. */
+export async function deleteGuild(guildId: string): Promise<void> {
+  const members = await loadGuildMembers(guildId).catch(() => [] as GuildMember[]);
+  await Promise.all(members.map((member) => removeGuildMember(guildId, member.uid).catch(() => undefined)));
+  await deleteDoc(doc(db, "guilds", guildId));
 }
 
 // ---------- Membros e papéis ----------
@@ -212,6 +237,7 @@ function parseMember(id: string, data: Record<string, unknown>): GuildMember {
     photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
     requestedAt: num(data.requestedAt),
     updatedAt: num(data.updatedAt),
+    professorRequest: data.professorRequest === true,
   };
 }
 
@@ -250,6 +276,7 @@ export async function requestJoinGuild(guildId: string, profile: PublicProfile):
     photoURL: profile.photoURL,
     requestedAt: Date.now(),
     updatedAt: Date.now(),
+    professorRequest: false,
   });
 }
 
@@ -269,6 +296,7 @@ export async function setGuildMember(
     photoURL: profile.photoURL,
     requestedAt: Date.now(),
     updatedAt: Date.now(),
+    professorRequest: false,
   });
 }
 
@@ -281,6 +309,14 @@ export async function approveGuildMember(member: GuildMember): Promise<void> {
 
 export async function removeGuildMember(guildId: string, uid: string): Promise<void> {
   await deleteDoc(doc(db, "guildMembers", memberDocId(guildId, uid)));
+}
+
+/** Aluno pede reconhecimento como professor (dono da guilda ou master aprova). */
+export async function requestProfessorRole(guildId: string, uid: string, request = true): Promise<void> {
+  await updateDoc(doc(db, "guildMembers", memberDocId(guildId, uid)), {
+    professorRequest: request,
+    updatedAt: Date.now(),
+  });
 }
 
 export function canPrescribe(role: GuildRole | null, status: MemberStatus | null, master: boolean): boolean {

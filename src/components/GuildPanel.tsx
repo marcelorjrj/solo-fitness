@@ -3,8 +3,10 @@ import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity
 import { auth } from "../firebaseConfig";
 import { CoachPanel } from "./CoachPanel";
 import {
+  approveGuild,
   approveGuildMember,
   createGuild,
+  deleteGuild,
   ensureSeedGuilds,
   GuildDoc,
   GuildMember,
@@ -16,6 +18,7 @@ import {
   PublicProfile,
   removeGuildMember,
   requestJoinGuild,
+  requestProfessorRole,
   ROLE_LABEL,
   setGuildMember,
   updateGuild,
@@ -55,6 +58,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const [editName, setEditName] = useState("");
   const [editPhoto, setEditPhoto] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const myProfile: PublicProfile = useMemo(
     () =>
@@ -78,9 +82,18 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const canStaff = canManage || myRoleInManage === "professor";
 
   const visibleGuilds = useMemo(() => {
-    const region = guilds.filter((guild) => guild.regiao === regiao);
-    return showAll ? guilds : region.length ? region : guilds;
-  }, [guilds, regiao, showAll]);
+    // Guilda aguardando verificação só aparece para o master e para o dono.
+    const list = guilds.filter(
+      (guild) =>
+        guild.verificationStatus === "verified" ||
+        master ||
+        guild.ownerUid === uid ||
+        myMemberships.some((member) => member.guildId === guild.guildId)
+    );
+    const region = list.filter((guild) => guild.regiao === regiao);
+    return showAll ? list : region.length ? region : list;
+  }, [guilds, regiao, showAll, master, uid, myMemberships]);
+  const pendingGuilds = master ? guilds.filter((guild) => guild.verificationStatus === "pending") : [];
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -155,12 +168,20 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const handleCreateGuild = () =>
     run(async () => {
       if (!newGuildName.trim()) throw new Error("Dê um nome para a academia.");
-      const guild = await createGuild(uid, newGuildName, regiao, "");
+      const guild = await createGuild(uid, newGuildName, regiao, "", master);
       await setGuildMember(guild.guildId, myProfile, "owner");
       await syncLegacy(guild);
       setNewGuildName("");
       setManageGuildId(guild.guildId);
-    }, "Academia criada. Você é o dono dela.");
+    }, master ? "Academia criada e verificada." : "Academia criada. Ela fica aguardando a verificação do master para aparecer para todo mundo.");
+
+  const handleDeleteGuild = (guild: GuildDoc) =>
+    run(async () => {
+      await deleteGuild(guild.guildId);
+      if (legacy?.guildId === guild.guildId) await syncLegacy(null);
+      if (manageGuildId === guild.guildId) setManageGuildId(null);
+      setConfirmDeleteId(null);
+    }, `Guilda ${guild.nome} excluída.`);
 
   const handleSaveGuildInfo = () => {
     if (!manageGuild) return;
@@ -207,7 +228,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
         </TouchableOpacity>
       </View>
       <Text style={styles.subtitle}>
-        Peça para entrar numa academia ou crie a sua. Dono e professores aprovam pedidos, montam séries e avaliam treinos.
+        Peça para entrar numa academia ou crie a sua. Academia nova só aparece para todos depois da verificação do master. Professor também precisa ser liberado pelo dono da guilda ou pelo master.
       </Text>
 
       <View style={styles.currentCard}>
@@ -233,6 +254,39 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
         )}
       </View>
 
+      {pendingGuilds.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>AGUARDANDO VERIFICAÇÃO • {pendingGuilds.length}</Text>
+          <Text style={styles.muted}>Confirme se é uma academia de verdade antes de liberar.</Text>
+          {pendingGuilds.map((guild) => (
+            <View key={guild.guildId} style={styles.memberRow}>
+              <View style={styles.memberInfo}>
+                <Text style={styles.body}>{guild.nome}</Text>
+                <Text style={styles.meta}>{guild.regiao}</Text>
+              </View>
+              <View style={styles.row}>
+                <TouchableOpacity
+                  style={styles.smallButton}
+                  disabled={updating}
+                  onPress={() => void run(() => approveGuild(guild.guildId), `${guild.nome} verificada e liberada.`)}
+                >
+                  <Text style={styles.smallButtonText}>Verificar e liberar</Text>
+                </TouchableOpacity>
+                {confirmDeleteId === guild.guildId ? (
+                  <TouchableOpacity style={styles.dangerButton} disabled={updating} onPress={() => void handleDeleteGuild(guild)}>
+                    <Text style={styles.dangerText}>Confirmar exclusão</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.ghostButton} disabled={updating} onPress={() => setConfirmDeleteId(guild.guildId)}>
+                    <Text style={styles.ghostText}>Excluir</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+
       <View style={styles.listHeader}>
         <Text style={styles.sectionTitle}>{showAll ? "TODAS AS ACADEMIAS" : `ACADEMIAS • ${regiao}`}</Text>
         <TouchableOpacity onPress={() => setShowAll((value) => !value)}>
@@ -249,7 +303,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
             <View style={styles.guildHeader}>
               {guild.photoURL ? <Image source={{ uri: guild.photoURL }} style={styles.guildPhoto} /> : null}
               <Text style={styles.guildName}>{guild.nome}</Text>
-              <Text style={styles.badge}>{guild.categoria}</Text>
+              <Text style={styles.badge}>{guild.verificationStatus === "pending" ? "AGUARDANDO VERIFICAÇÃO" : guild.categoria}</Text>
             </View>
             <Text style={styles.meta}>
               {guild.regiao}
@@ -257,7 +311,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
             </Text>
             {!!guild.descricao && <Text style={styles.description}>{guild.descricao}</Text>}
             <View style={styles.row}>
-              {!mine && (
+              {!mine && guild.verificationStatus === "verified" && (
                 <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={() => void handleRequestJoin(guild)}>
                   <Text style={styles.joinText}>Solicitar entrada</Text>
                 </TouchableOpacity>
@@ -271,6 +325,30 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
                 <TouchableOpacity style={styles.leaveButton} disabled={updating || saving} onPress={() => void handleLeave(guild)}>
                   <Text style={styles.leaveText}>Sair da guilda</Text>
                 </TouchableOpacity>
+              )}
+              {mine?.status === "active" && mine.role === "aluno" && (
+                mine.professorRequest ? (
+                  <TouchableOpacity
+                    style={styles.leaveButton}
+                    disabled={updating || saving}
+                    onPress={() => void run(() => requestProfessorRole(guild.guildId, uid, false), "Pedido de professor cancelado.")}
+                  >
+                    <Text style={styles.leaveText}>Pedido de professor enviado • Cancelar</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.manageButton}
+                    disabled={updating || saving}
+                    onPress={() =>
+                      void run(
+                        () => requestProfessorRole(guild.guildId, uid, true),
+                        "Pedido enviado. O dono da guilda ou o master precisa liberar você como professor."
+                      )
+                    }
+                  >
+                    <Text style={styles.manageText}>Sou professor — pedir liberação</Text>
+                  </TouchableOpacity>
+                )
               )}
               {isStaff && (
                 <TouchableOpacity
@@ -295,7 +373,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
           onChangeText={setNewGuildName}
         />
         <TouchableOpacity style={[styles.joinButton, (updating || saving) && styles.disabled]} disabled={updating || saving} onPress={() => void handleCreateGuild()}>
-          <Text style={styles.joinText}>Criar e ser o dono</Text>
+          <Text style={styles.joinText}>{master ? "Criar academia verificada" : "Criar e pedir verificação"}</Text>
         </TouchableOpacity>
       </View>
 
@@ -360,10 +438,28 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
               <View key={member.uid} style={styles.memberRow}>
                 <View style={styles.memberInfo}>
                   <Text style={styles.body}>{member.displayName}</Text>
-                  <Text style={styles.meta}>{ROLE_LABEL[member.role]}</Text>
+                  <Text style={styles.meta}>{ROLE_LABEL[member.role]}{member.professorRequest && member.role === "aluno" ? " • pediu para ser professor" : ""}</Text>
                 </View>
                 <View style={styles.row}>
-                  {canManage && member.role !== "professor" && (
+                  {canManage && member.role === "aluno" && member.professorRequest && (
+                    <>
+                      <TouchableOpacity
+                        style={styles.smallButton}
+                        disabled={updating}
+                        onPress={() => void run(() => setGuildMember(manageGuild.guildId, profileOf(member), "professor"), `${member.displayName} liberado como professor.`)}
+                      >
+                        <Text style={styles.smallButtonText}>Liberar professor</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.ghostButton}
+                        disabled={updating}
+                        onPress={() => void run(() => requestProfessorRole(manageGuild.guildId, member.uid, false), "Pedido de professor recusado.")}
+                      >
+                        <Text style={styles.ghostText}>Recusar</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                  {canManage && member.role !== "professor" && !member.professorRequest && (
                     <TouchableOpacity
                       style={styles.smallButton}
                       disabled={updating}
@@ -407,6 +503,27 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
                 </View>
               </View>
             ))}
+
+          {canManage && (
+            <>
+              <Text style={styles.sectionTitle}>EXCLUIR GUILDA</Text>
+              <Text style={styles.muted}>Use se a academia foi criada por engano. Apaga a guilda e os vínculos dos membros.</Text>
+              {confirmDeleteId === manageGuild.guildId ? (
+                <View style={styles.row}>
+                  <TouchableOpacity style={styles.dangerButton} disabled={updating} onPress={() => void handleDeleteGuild(manageGuild)}>
+                    <Text style={styles.dangerText}>Confirmar exclusão de {manageGuild.nome}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.ghostButton} disabled={updating} onPress={() => setConfirmDeleteId(null)}>
+                    <Text style={styles.ghostText}>Voltar</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity style={styles.dangerOutline} disabled={updating} onPress={() => setConfirmDeleteId(manageGuild.guildId)}>
+                  <Text style={styles.dangerOutlineText}>Excluir esta guilda</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
 
           <Text style={styles.sectionTitle}>ADICIONAR ALUNO</Text>
           {profiles.filter((person) => !members.some((m) => m.uid === person.uid)).length ? (
@@ -487,6 +604,10 @@ const styles = StyleSheet.create({
   memberInfo: { flex: 1, minWidth: 120, gap: 2 },
   smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7 },
   smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
+  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
+  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
   ghostButton: { paddingHorizontal: 8, paddingVertical: 7 },
   ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
   notice: { color: "#67E8F9", padding: 9, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
