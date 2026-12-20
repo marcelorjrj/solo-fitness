@@ -148,7 +148,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#050B14" />
+      <StatusBar barStyle="light-content" />
       <ScrollView contentContainerStyle={styles.scroll}>
         {systemMsg && (
           <TouchableOpacity style={styles.toastBox} onPress={() => setSystemMsg(null)}>

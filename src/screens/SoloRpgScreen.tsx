@@ -166,7 +166,7 @@ export function SoloRpgScreen() {
   const totalRunKm = Number.isFinite(runState.totalRunKm) ? Number(runState.totalRunKm) : runHistory.reduce((total, run) => total + (Number(run.distanceKm) || 0), 0);
 
   return <SafeAreaView style={styles.container}>
-    <StatusBar barStyle="light-content" backgroundColor="#050B14" />
+    <StatusBar barStyle="light-content" />
     <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
       <View style={styles.pageContent}>
         <View style={styles.topBar}>

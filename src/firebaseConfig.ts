@@ -1,13 +1,22 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import {
   getAuth,
-  getReactNativePersistence,
   GoogleAuthProvider,
   initializeAuth,
+  type Persistence,
 } from "firebase/auth";
 import { initializeFirestore } from "firebase/firestore";
 import { Platform } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// getReactNativePersistence only exists in Firebase Auth's React Native
+// entry point, which Metro resolves at runtime; the web type declarations
+// that tsc sees do not export it, so read it through a typed cast instead
+// of a static named import.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { getReactNativePersistence } = require("firebase/auth") as {
+  getReactNativePersistence: (storage: typeof AsyncStorage) => Persistence;
+};
 
 const firebaseConfig = {
   apiKey: "AIzaSyB1Lq9lgogHkCIbl4dTdDxu2-0EA3nWnRI",
@@ -36,5 +45,4 @@ export const auth = createAuth();
 export const googleProvider = new GoogleAuthProvider();
 export const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
-  useFetchStreams: false,
 });

@@ -96,7 +96,8 @@ export function FreeWorkoutPanel({ player, onUpdatePlayer }: Props) {
     if (templates === extended.freeWorkoutTemplates || !templateName.trim() || !selectedIds.length) {
       setMessage("Informe um nome e selecione exercícios para salvar o modelo."); return;
     }
-    void Promise.resolve(onUpdatePlayer({ ...player, freeWorkoutTemplates: templates }, { droppedItem: null, leveledUp: false, aviso: `Modelo “${templateName.trim()}” salvo.` })).catch((error) => setMessage(error instanceof Error ? error.message : "Erro ao salvar modelo."));
+    const nextState: PlayerWithFreeWorkouts = { ...extended, freeWorkoutTemplates: templates };
+    void Promise.resolve(onUpdatePlayer(nextState, { droppedItem: null, leveledUp: false, aviso: `Modelo “${templateName.trim()}” salvo.` })).catch((error) => setMessage(error instanceof Error ? error.message : "Erro ao salvar modelo."));
     setTemplateName(""); setMessage("Modelo salvo nos seus modelos.");
   };
 
