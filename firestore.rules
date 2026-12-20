@@ -5,52 +5,77 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null;
     }
-    // Conta master (confirmada). Mesmo e-mail de MASTER_EMAILS em src/services/community.ts
+
+    // Conta master (confirmada). Manter alinhada com MASTER_EMAILS em src/services/community.ts
     function isMaster() {
-      return signedIn() && request.auth.token.email in ["marcelonogueirabarros@gmail.com"];
+      return signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email in ["marcelonogueirabarros@gmail.com"];
     }
-    function memberData(guildId, uid) {
-      return get(/databases/$(database)/documents/guildMembers/$(guildId + "_" + uid)).data;
+
+    function memberDocId(guildId, uid) {
+      return guildId + "_" + uid;
     }
+
     function hasMemberDoc(guildId, uid) {
-      return exists(/databases/$(database)/documents/guildMembers/$(guildId + "_" + uid));
+      return exists(/databases/$(database)/documents/guildMembers/$(memberDocId(guildId, uid)));
     }
+
+    function memberData(guildId, uid) {
+      return get(/databases/$(database)/documents/guildMembers/$(memberDocId(guildId, uid))).data;
+    }
+
     function isActiveRole(guildId, roles) {
-      return signedIn() && hasMemberDoc(guildId, request.auth.uid)
+      return signedIn()
+        && hasMemberDoc(guildId, request.auth.uid)
         && memberData(guildId, request.auth.uid).status == "active"
         && memberData(guildId, request.auth.uid).role in roles;
     }
+
     function isGuildOwner(guildId) {
-      return isMaster() || isActiveRole(guildId, ["owner"])
-        || (signedIn()
+      return isMaster()
+        || isActiveRole(guildId, ["owner"])
+        || (
+          signedIn()
           && exists(/databases/$(database)/documents/guilds/$(guildId))
-          && get(/databases/$(database)/documents/guilds/$(guildId)).data.ownerUid == request.auth.uid);
+          && get(/databases/$(database)/documents/guilds/$(guildId)).data.ownerUid == request.auth.uid
+        );
     }
+
     function isGuildStaff(guildId) {
       return isGuildOwner(guildId) || isActiveRole(guildId, ["professor"]);
     }
 
+    // Perfil privado do usuário
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isMaster());
-      allow write: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId;
+      allow delete: if isMaster();
     }
 
+    // Ranking regional
     match /regionalRanking/{userId} {
       allow read: if signedIn();
       allow create, update: if signedIn()
-        && ((request.auth.uid == userId && request.resource.data.uid == request.auth.uid) || isMaster());
+        && (
+          (request.auth.uid == userId && request.resource.data.uid == request.auth.uid)
+          || isMaster()
+        );
       allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
     }
 
+    // Perfis públicos para comunidade / guildas
     match /publicProfiles/{userId} {
       allow read: if signedIn();
-      allow create, update: if signedIn() && (request.auth.uid == userId || isMaster())
+      allow create, update: if signedIn()
+        && (request.auth.uid == userId || isMaster())
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 80;
       allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
     }
 
+    // Guildas (academias)
     match /guilds/{guildId} {
       allow read: if signedIn();
       allow create: if isMaster()
@@ -60,29 +85,36 @@ service cloud.firestore {
       allow delete: if isMaster();
     }
 
+    // Vínculos de membros da guilda (ID esperado: `${guildId}_${uid}`)
     match /guildMembers/{memberId} {
       allow read: if signedIn();
       allow create: if signedIn()
-        && memberId == request.resource.data.guildId + "_" + request.resource.data.uid
+        && memberId == memberDocId(request.resource.data.guildId, request.resource.data.uid)
         && (
-          (request.resource.data.uid == request.auth.uid
+          (
+            request.resource.data.uid == request.auth.uid
             && request.resource.data.role == "aluno"
-            && request.resource.data.status == "pending")
-          || (isActiveRole(request.resource.data.guildId, ["professor"])
+            && request.resource.data.status == "pending"
+          )
+          || (
+            isActiveRole(request.resource.data.guildId, ["professor"])
             && request.resource.data.role == "aluno"
-            && request.resource.data.status == "active")
+            && request.resource.data.status == "active"
+          )
           || isGuildOwner(request.resource.data.guildId)
         );
       allow update: if signedIn()
-        && memberId == resource.data.guildId + "_" + resource.data.uid
+        && memberId == memberDocId(resource.data.guildId, resource.data.uid)
         && request.resource.data.guildId == resource.data.guildId
         && request.resource.data.uid == resource.data.uid
         && (
           isGuildOwner(resource.data.guildId)
-          || (isActiveRole(resource.data.guildId, ["professor"])
+          || (
+            isActiveRole(resource.data.guildId, ["professor"])
             && resource.data.role == "aluno"
             && request.resource.data.role == "aluno"
-            && request.resource.data.status == "active")
+            && request.resource.data.status == "active"
+          )
         );
       allow delete: if signedIn() && (
         resource.data.uid == request.auth.uid
@@ -91,6 +123,42 @@ service cloud.firestore {
       );
     }
 
+    // Treinos prescritos e avaliação (Etapas 6 e 7)
+    match /prescribedWorkouts/{workoutId} {
+      allow read: if signedIn() && (
+        resource.data.hunterUid == request.auth.uid
+        || resource.data.coachUid == request.auth.uid
+        || isMaster()
+      );
+
+      allow create: if signedIn()
+        && request.resource.data.coachUid == request.auth.uid
+        && request.resource.data.status == "assigned"
+        && isGuildStaff(request.resource.data.guildId);
+
+      allow update: if signedIn() && (
+        (
+          resource.data.hunterUid == request.auth.uid
+          && resource.data.status == "assigned"
+          && request.resource.data.status == "pending_review"
+          && request.resource.data.hunterUid == resource.data.hunterUid
+          && request.resource.data.coachUid == resource.data.coachUid
+          && request.resource.data.guildId == resource.data.guildId
+        )
+        || (
+          isGuildStaff(resource.data.guildId)
+          && resource.data.status == "pending_review"
+          && request.resource.data.status == "reviewed"
+          && request.resource.data.hunterUid == resource.data.hunterUid
+          && request.resource.data.coachUid == resource.data.coachUid
+          && request.resource.data.guildId == resource.data.guildId
+        )
+      );
+
+      allow delete: if isMaster();
+    }
+
+    // Conexões entre usuários
     match /connections/{pairId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;
       allow create: if signedIn()
@@ -107,6 +175,7 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid in resource.data.members;
     }
 
+    // Conversas e mensagens
     match /conversations/{pairId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;
       allow create: if signedIn()
