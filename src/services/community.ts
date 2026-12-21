@@ -44,6 +44,12 @@ export interface PublicProfile {
   regiao: string;
   nivel: number;
   updatedAt: number;
+  /** XP total da jornada (soma no rank da guilda). */
+  totalXp?: number;
+  /** XP da semana atual (desafio semanal das guildas). */
+  weeklyXp?: number;
+  weeklyXpWeekKey?: string;
+  streakDays?: number;
 }
 
 export interface GuildDoc extends Guild {
@@ -110,6 +116,10 @@ export async function ensurePublicProfile(profile: Omit<PublicProfile, "updatedA
     regiao: profile.regiao,
     nivel: profile.nivel,
     updatedAt: Date.now(),
+    totalXp: profile.totalXp ?? num(existing?.totalXp),
+    weeklyXp: profile.weeklyXp ?? num(existing?.weeklyXp),
+    weeklyXpWeekKey: profile.weeklyXpWeekKey ?? str(existing?.weeklyXpWeekKey),
+    streakDays: profile.streakDays ?? num(existing?.streakDays),
   };
   await setDoc(ref, next, { merge: true });
   return next;
@@ -134,6 +144,10 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
         regiao: str(data.regiao),
         nivel: num(data.nivel, 1),
         updatedAt: num(data.updatedAt),
+        totalXp: num(data.totalXp),
+        weeklyXp: num(data.weeklyXp),
+        weeklyXpWeekKey: str(data.weeklyXpWeekKey),
+        streakDays: num(data.streakDays),
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -250,6 +264,12 @@ export async function loadGuildMembers(guildId: string): Promise<GuildMember[]> 
 
 export async function loadMyMemberships(uid: string): Promise<GuildMember[]> {
   const snap = await getDocs(query(collection(db, "guildMembers"), where("uid", "==", uid)));
+  return snap.docs.map((entry) => parseMember(entry.id, entry.data()));
+}
+
+/** Todos os vínculos (para somar XP das guildas no rank regional). */
+export async function loadAllGuildMembers(max = 1000): Promise<GuildMember[]> {
+  const snap = await getDocs(query(collection(db, "guildMembers"), limit(max)));
   return snap.docs.map((entry) => parseMember(entry.id, entry.data()));
 }
 
@@ -386,6 +406,35 @@ export async function sendMessage(fromUid: string, toUid: string, text: string):
   await addDoc(collection(db, "conversations", pairId, "messages"), {
     senderUid: fromUid,
     text: clean,
+    createdAt: Date.now(),
+  });
+}
+
+// ---------- Bloqueio e denúncia ----------
+
+export async function blockUser(uid: string, blockedUid: string): Promise<void> {
+  await setDoc(doc(db, "blocks", `${uid}_${blockedUid}`), {
+    uid,
+    blockedUid,
+    createdAt: Date.now(),
+  });
+  await removeConnection(pairIdFor(uid, blockedUid)).catch(() => undefined);
+}
+
+export async function unblockUser(uid: string, blockedUid: string): Promise<void> {
+  await deleteDoc(doc(db, "blocks", `${uid}_${blockedUid}`));
+}
+
+export async function loadBlockedUids(uid: string): Promise<string[]> {
+  const snap = await getDocs(query(collection(db, "blocks"), where("uid", "==", uid)));
+  return snap.docs.map((entry) => str(entry.data().blockedUid)).filter(Boolean);
+}
+
+export async function reportUser(uid: string, reportedUid: string, reason: string): Promise<void> {
+  await addDoc(collection(db, "reports"), {
+    uid,
+    reportedUid,
+    reason: reason.slice(0, 500),
     createdAt: Date.now(),
   });
 }

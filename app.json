@@ -19,6 +19,12 @@
         {
           "locationWhenInUsePermission": "O Solo Fitness usa sua localização para mostrar o ranking da sua cidade."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#22D3EE"
+        }
       ]
     ]
   }

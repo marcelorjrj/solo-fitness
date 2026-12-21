@@ -15,6 +15,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  sendPasswordResetEmail,
   User,
 } from 'firebase/auth';
 import { auth, googleProvider } from './src/firebaseConfig';
@@ -57,6 +58,25 @@ export default function App() {
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Falha na autenticação por e-mail.';
+      setSystemMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setSystemMsg(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setSystemMsg('Digite seu e-mail acima e toque em "Esqueci minha senha".');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await sendPasswordResetEmail(auth, trimmedEmail);
+      setSystemMsg('Enviamos um link para redefinir sua senha. Confira seu e-mail (e o spam).');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Não foi possível enviar o e-mail de redefinição.';
       setSystemMsg(msg);
     } finally {
       setSubmitting(false);
@@ -141,6 +161,11 @@ export default function App() {
                       : 'ENTRAR'}
                 </Text>
               </TouchableOpacity>
+              {!isRegister && (
+                <TouchableOpacity onPress={handleForgotPassword} disabled={submitting}>
+                  <Text style={styles.linkText}>Esqueci minha senha</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 onPress={() => {
                   setSystemMsg(null);

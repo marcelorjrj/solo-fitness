@@ -1,20 +1,26 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { updateProfile } from "firebase/auth";
-import { auth } from "../firebaseConfig";
+import { deleteUser, updateProfile } from "firebase/auth";
+import { deleteDoc, doc } from "firebase/firestore";
+import { auth, db } from "../firebaseConfig";
 import {
   acceptConnection,
+  blockUser,
   ChatMessage,
   Connection,
   isMasterEmail,
+  loadBlockedUids,
   loadConnections,
   loadMessages,
+  loadMyMemberships,
   loadPublicProfiles,
   pairIdFor,
   PublicProfile,
   removeConnection,
+  reportUser,
   requestConnection,
   sendMessage,
+  unblockUser,
   updatePublicProfile,
 } from "../services/community";
 
@@ -38,14 +44,21 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [blockedUids, setBlockedUids] = useState<string[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [people, links] = await Promise.all([loadPublicProfiles(), loadConnections(uid)]);
+      const [people, links, blocked] = await Promise.all([
+        loadPublicProfiles(),
+        loadConnections(uid),
+        loadBlockedUids(uid).catch(() => [] as string[]),
+      ]);
       setProfiles(people);
       setConnections(links);
+      setBlockedUids(blocked);
       const me = people.find((person) => person.uid === uid);
       if (me) {
         setMyName(me.displayName);
@@ -127,7 +140,29 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
     );
   }
 
-  const others = profiles.filter((person) => person.uid !== uid);
+  const others = profiles.filter((person) => person.uid !== uid && !blockedUids.includes(person.uid));
+  const blockedPeople = profiles.filter((person) => blockedUids.includes(person.uid));
+
+  const handleDeleteAccount = () =>
+    run(async () => {
+      const current = auth.currentUser;
+      if (!current) throw new Error("Você precisa estar logado.");
+      const memberships = await loadMyMemberships(uid).catch(() => []);
+      await Promise.all([
+        deleteDoc(doc(db, "publicProfiles", uid)).catch(() => undefined),
+        deleteDoc(doc(db, "regionalRanking", uid)).catch(() => undefined),
+        deleteDoc(doc(db, "users", uid)).catch(() => undefined),
+        ...memberships.map((member) =>
+          deleteDoc(doc(db, "guildMembers", `${member.guildId}_${uid}`)).catch(() => undefined)
+        ),
+        ...connections.map((link) => removeConnection(link.pairId).catch(() => undefined)),
+      ]);
+      try {
+        await deleteUser(current);
+      } catch {
+        throw new Error("Seus dados foram apagados. Para excluir o login, saia, entre de novo e repita a exclusão (o Firebase exige login recente).");
+      }
+    }, "Conta excluída.");
 
   return (
     <View style={styles.container}>
@@ -197,6 +232,25 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   <TouchableOpacity style={styles.smallButton} onPress={() => setChatWith(chatWith?.uid === person.uid ? null : person)}>
                     <Text style={styles.smallButtonText}>Mensagem</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.ghostButton}
+                    disabled={saving}
+                    onPress={() => void run(() => reportUser(uid, person.uid, "Denúncia pelo app"), `Denúncia enviada. Obrigado por avisar.`)}
+                  >
+                    <Text style={styles.ghostText}>Denunciar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.ghostButton}
+                    disabled={saving}
+                    onPress={() =>
+                      void run(async () => {
+                        await blockUser(uid, person.uid);
+                        if (chatWith?.uid === person.uid) setChatWith(null);
+                      }, `${person.displayName} bloqueado. Vocês não se veem mais no app.`)
+                    }
+                  >
+                    <Text style={styles.ghostText}>Bloquear</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             );
@@ -240,6 +294,43 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
         </View>
       )}
 
+      {blockedPeople.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>BLOQUEADOS • {blockedPeople.length}</Text>
+          {blockedPeople.map((person) => (
+            <View key={person.uid} style={styles.rowBetween}>
+              <Text style={styles.body}>{person.displayName}</Text>
+              <TouchableOpacity
+                style={styles.smallButton}
+                disabled={saving}
+                onPress={() => void run(() => unblockUser(uid, person.uid), `${person.displayName} desbloqueado.`)}
+              >
+                <Text style={styles.smallButtonText}>Desbloquear</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>EXCLUIR MINHA CONTA</Text>
+        <Text style={styles.muted}>Apaga seu perfil, ranking, vínculos de guilda e seu login. Não tem volta.</Text>
+        {confirmDelete ? (
+          <View style={styles.row}>
+            <TouchableOpacity style={styles.dangerButton} disabled={saving} onPress={() => void handleDeleteAccount()}>
+              <Text style={styles.dangerText}>Confirmar exclusão da conta</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => setConfirmDelete(false)}>
+              <Text style={styles.ghostText}>Voltar</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity style={styles.dangerOutline} disabled={saving} onPress={() => setConfirmDelete(true)}>
+            <Text style={styles.dangerOutlineText}>Excluir minha conta</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       {notice && <Text style={styles.notice}>{notice}</Text>}
       {error && <Text style={styles.errorText}>{error}</Text>}
     </View>
@@ -277,4 +368,8 @@ const styles = StyleSheet.create({
   link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 },
   notice: { color: "#67E8F9", padding: 10, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
   errorText: { color: "#FCA5A5", fontSize: 12 },
+  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
+  dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
+  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
+  dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
 });

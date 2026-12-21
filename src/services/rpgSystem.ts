@@ -27,6 +27,8 @@ export interface Quest {
   concluida: boolean;
   instantanea?: boolean;
   expiraEm?: number;
+  /** Quanto a pessoa informou ter feito ao concluir (repetições/minutos). */
+  resultadoInformado?: string;
 }
 
 export interface PlayerAppearance {
@@ -48,6 +50,14 @@ export interface PlayerRPGState {
   desafiosDiarios: Quest[];
   desafioInstantaneoAtivo: Quest | null;
   recentExerciseIds?: string[];
+  /** Ofensiva: dias seguidos treinando. */
+  streakDays?: number;
+  streakLastDate?: string;
+  bestStreak?: number;
+  /** XP ganho na semana atual (desafio semanal das guildas). */
+  weeklyXp?: number;
+  weeklyXpWeekKey?: string;
+  onboardingDone?: boolean;
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];
@@ -62,6 +72,15 @@ export function getXpForNextLevel(nivel: number): number {
 
 export function getWorkoutMultiplier(nivel: number): number {
   return 1 + Math.floor(Math.max(1, nivel) / 5) * 0.25;
+}
+
+/** XP total acumulado na jornada (níveis anteriores + XP atual). */
+export function getTotalXp(state: Pick<PlayerRPGState, "nivel" | "xp">): number {
+  let total = Math.max(0, state.xp || 0);
+  for (let nivel = 1; nivel < Math.max(1, state.nivel || 1); nivel += 1) {
+    total += getXpForNextLevel(nivel);
+  }
+  return total;
 }
 
 export function getHunterRankTitle(nivel: number): string {

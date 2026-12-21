@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { auth } from "../firebaseConfig";
-import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
+import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getTotalXp, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
 import { loadAndSyncPlayerState, readCachedPlayerState, savePlayerState } from "../services/playerPersistence";
 import { syncRegionalRankingEntry } from "../services/regionalRanking";
 import { detectCurrentRegion } from "../services/geolocation";
@@ -20,6 +20,8 @@ import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
 import { ShareMoment, ShareStat } from "../services/shareMoment";
 import { ShareMomentCard } from "../components/ShareMomentCard";
+import { enableReminders, notifyNow, remindersEnabled } from "../services/reminders";
+import { PlayerWithExtraMission } from "../services/extraDailyMission";
 import {
   HunterPrescriptionItem,
   loadHunterPrescriptions,
@@ -28,6 +30,15 @@ import {
 } from "../services/prescribedWorkout";
 
 function resolveHunterRankTitle(nivel: number): string { return getRankFromSystem(nivel); }
+function localDateKey(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function weekKey(date = new Date()): string {
+  const monday = new Date(date);
+  const day = (monday.getDay() + 6) % 7;
+  monday.setDate(monday.getDate() - day);
+  return localDateKey(monday);
+}
 function getFirebaseErrorMessage(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) {
     const code = String((error as { code?: unknown }).code);
@@ -53,21 +64,70 @@ export function SoloRpgScreen() {
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
+  const [onboardingStep, setOnboardingStep] = useState(0);
+  const [remindersOn, setRemindersOn] = useState(false);
+  const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
   const lastPrescriptionSyncAtRef = useRef(0);
   useEffect(() => { playerRef.current = player; }, [player]);
 
   const persistLocallyAndToCloud = useCallback(async (nextState: PlayerRPGState, currentUser: User | null, feedback?: string) => {
-    playerRef.current = nextState;
-    setPlayer(nextState);
-    if (feedback) setSystemBanner(feedback);
+    // Ofensiva + XP semanal: qualquer ganho de XP conta como dia treinado.
+    let finalState = nextState;
+    let finalFeedback = feedback;
+    const gainedXp = getTotalXp(nextState) - getTotalXp(playerRef.current);
+    if (gainedXp > 0) {
+      const today = localDateKey();
+      const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
+      const last = nextState.streakLastDate;
+      const streak = last === today ? (nextState.streakDays ?? 1) : last === yesterday ? (nextState.streakDays ?? 0) + 1 : 1;
+      const currentWeek = weekKey();
+      let weeklyXp = (nextState.weeklyXpWeekKey === currentWeek ? nextState.weeklyXp ?? 0 : 0) + gainedXp;
+      let nivel = nextState.nivel;
+      let xp = nextState.xp;
+      let bonusNote = "";
+      if (last !== today && streak > 0 && streak % 7 === 0) {
+        const bonus = 100;
+        weeklyXp += bonus;
+        xp += bonus;
+        while (xp >= getXpForNextLevel(nivel)) { xp -= getXpForNextLevel(nivel); nivel += 1; }
+        bonusNote = ` Bônus de ofensiva: +${bonus} XP!`;
+      }
+      finalState = {
+        ...nextState,
+        nivel,
+        xp,
+        streakDays: streak,
+        streakLastDate: today,
+        bestStreak: Math.max(nextState.bestStreak ?? 0, streak),
+        weeklyXp,
+        weeklyXpWeekKey: currentWeek,
+      };
+      if (last !== today) {
+        finalFeedback = `${feedback ? `${feedback} ` : ""}🔥 Ofensiva: ${streak} ${streak === 1 ? "dia" : "dias"} seguidos!${bonusNote}`;
+      }
+    }
+    playerRef.current = finalState;
+    setPlayer(finalState);
+    if (finalFeedback) setSystemBanner(finalFeedback);
     if (!currentUser) return;
     setSavingState(true); setCloudStatus("saving");
     try {
-      await savePlayerState(currentUser.uid, nextState);
+      await savePlayerState(currentUser.uid, finalState);
       setCloudStatus("saved");
-      await syncRegionalRankingEntry(currentUser.uid, nextState, currentUser.displayName || currentUser.email || undefined);
+      await syncRegionalRankingEntry(currentUser.uid, finalState, currentUser.displayName || currentUser.email || undefined);
+      void ensurePublicProfile({
+        uid: currentUser.uid,
+        displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+        photoURL: currentUser.photoURL ?? null,
+        regiao: finalState.regiao,
+        nivel: finalState.nivel,
+        totalXp: getTotalXp(finalState),
+        weeklyXp: finalState.weeklyXpWeekKey === weekKey() ? finalState.weeklyXp ?? 0 : 0,
+        weeklyXpWeekKey: weekKey(),
+        streakDays: finalState.streakDays ?? 0,
+      }).catch(() => undefined);
     } catch (error) {
       console.error("[SoloRpgScreen] Falha no salvamento:", error);
       setCloudStatus("offline"); setSystemBanner(`Progresso guardado localmente. ${getFirebaseErrorMessage(error)}`);
@@ -177,6 +237,10 @@ export function SoloRpgScreen() {
             photoURL: currentUser.photoURL ?? null,
             regiao: detected.regiao,
             nivel: nextState.nivel,
+            totalXp: getTotalXp(nextState),
+            weeklyXp: nextState.weeklyXp ?? 0,
+            weeklyXpWeekKey: nextState.weeklyXpWeekKey,
+            streakDays: nextState.streakDays ?? 0,
           }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
         }).catch((geoError) => console.warn("[SoloRpgScreen] Geolocalização indisponível:", geoError));
         void ensurePublicProfile({
@@ -185,6 +249,10 @@ export function SoloRpgScreen() {
           photoURL: currentUser.photoURL ?? null,
           regiao: loaded.state.regiao,
           nivel: loaded.state.nivel,
+          totalXp: getTotalXp(loaded.state),
+          weeklyXp: loaded.state.weeklyXpWeekKey === weekKey() ? loaded.state.weeklyXp ?? 0 : 0,
+          weeklyXpWeekKey: weekKey(),
+          streakDays: loaded.state.streakDays ?? 0,
         }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
         if (isMasterEmail(currentUser.email)) {
           void ensureSeedGuilds().catch((seedError) => console.warn("[SoloRpgScreen] Guildas iniciais não semeadas:", seedError));
@@ -196,6 +264,33 @@ export function SoloRpgScreen() {
     });
     return unsub;
   }, [syncPrescriptions]);
+
+  useEffect(() => {
+    void remindersEnabled().then(setRemindersOn);
+    const timer = setInterval(() => {
+      const state = playerRef.current as PlayerWithExtraMission;
+      const extra = state.extraDailyMission;
+      if (extra?.status === "active") {
+        const remaining = extra.expiresAt - Date.now();
+        const key = `extra-${extra.dateKey}`;
+        if (remaining > 0 && remaining < 30 * 60_000 && !notifiedRef.current.has(key)) {
+          notifiedRef.current.add(key);
+          void notifyNow("⚡ Missão Extra expirando!", "Faltam menos de 30 minutos. Complete antes de perder XP.");
+        }
+      }
+      const now = new Date();
+      const dailyKey = `daily-${localDateKey(now)}`;
+      if (
+        now.getHours() >= 18 &&
+        state.desafiosDiarios?.some((quest) => !quest.concluida) &&
+        !notifiedRef.current.has(dailyKey)
+      ) {
+        notifiedRef.current.add(dailyKey);
+        void notifyNow("⚔️ Missões do dia esperando", "Complete suas missões e mantenha a ofensiva viva, caçador!");
+      }
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleTabPress = (tabKey: ActiveTab) => {
     setActiveTab(tabKey);
@@ -308,7 +403,7 @@ export function SoloRpgScreen() {
         <View style={styles.topBar}>
           <View style={styles.playerInfo}>
             <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text><Text style={styles.playerName}>{displayName}</Text>
-            <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}</Text>
+            <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}{(player.streakDays ?? 0) > 0 ? ` • 🔥 ${player.streakDays} ${player.streakDays === 1 ? "dia" : "dias"}` : ""}</Text>
             <Text style={[styles.saveStatus, cloudStatus === "offline" && styles.saveStatusOffline]}>{cloudStatus === "saving" ? "● Salvando na nuvem..." : cloudStatus === "offline" ? "● Apenas local — tente sincronizar" : "● Progresso salvo"}</Text>
           </View>
           <View style={styles.topActions}>
@@ -336,6 +431,61 @@ export function SoloRpgScreen() {
           return <TouchableOpacity key={tab.key} style={[styles.tabBtn, selected && styles.tabBtnActive]} onPress={() => handleTabPress(tab.key)}><Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>;
         })}</View>
         {activeTab === "inicio" && <View style={styles.sectionGap}>
+          {user && player.onboardingDone !== true && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>BEM-VINDO AO SOLO FITNESS • {onboardingStep + 1}/3</Text>
+              <Text style={styles.statLine}>
+                {onboardingStep === 0
+                  ? "⚔️ Você é um caçador: treine, ganhe XP, suba de nível e de rank. Sua cidade entra no ranking automaticamente pela localização."
+                  : onboardingStep === 1
+                    ? "🎯 Todo dia tem missões em Treinar. Conclua, mantenha a ofensiva 🔥 e compartilhe suas conquistas."
+                    : "🏰 Entre numa guilda (academia) para um professor montar suas séries e avaliar seus treinos. Pronto para a primeira missão?"}
+              </Text>
+              <View style={styles.quickRow}>
+                {onboardingStep < 2 ? (
+                  <TouchableOpacity style={styles.quickCard} onPress={() => setOnboardingStep(onboardingStep + 1)}>
+                    <Text style={styles.quickTitle}>Continuar</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.quickCard}
+                    onPress={() => {
+                      void persistLocallyAndToCloud({ ...playerRef.current, onboardingDone: true }, user);
+                      openTrain("missoes");
+                    }}
+                  >
+                    <Text style={styles.quickTitle}>Ir para a primeira missão</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.quickCard}
+                  onPress={() => void persistLocallyAndToCloud({ ...playerRef.current, onboardingDone: true }, user)}
+                >
+                  <Text style={styles.quickTitle}>Pular</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>🔥 OFENSIVA • {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "DIA" : "DIAS"}</Text>
+            <Text style={styles.statLine}>
+              Recorde: {player.bestStreak ?? 0} dias • XP da semana: {player.weeklyXpWeekKey === weekKey() ? player.weeklyXp ?? 0 : 0}
+            </Text>
+            {!remindersOn && (
+              <TouchableOpacity
+                style={styles.quickCard}
+                onPress={() =>
+                  void enableReminders().then((ok) => {
+                    setRemindersOn(ok);
+                    setSystemBanner(ok ? "Lembretes ativados: missões às 18h e aviso da Missão Extra." : "Permissão de notificação não concedida.");
+                  })
+                }
+              >
+                <Text style={styles.quickTitle}>🔔 Ativar lembretes</Text>
+                <Text style={styles.quickHint}>Missões do dia e Missão Extra expirando</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <View style={styles.quickRow}>
             <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("missoes")}><Text style={styles.quickTitle}>Treinar hoje</Text><Text style={styles.quickHint}>Missões e desafios do dia</Text></TouchableOpacity>
             <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("corrida")}><Text style={styles.quickTitle}>Corrida</Text><Text style={styles.quickHint}>Registrar km e ritmo</Text></TouchableOpacity>

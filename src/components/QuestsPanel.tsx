@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
 import {
   completeQuestWithRewards,
   getXpForNextLevel,
@@ -44,6 +44,8 @@ function formatRemaining(deadline?: number): string {
 export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: QuestsPanelProps) {
   const [, setTick] = useState(0);
   const [missionMinimized, setMissionMinimized] = useState(false);
+  const [confirmingQuestId, setConfirmingQuestId] = useState<string | null>(null);
+  const [resultado, setResultado] = useState("");
   const xpProximo = getXpForNextLevel(player.nivel);
   const extraMission = (player as PlayerWithExtraMission).extraDailyMission;
 
@@ -71,13 +73,22 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
   }, [extraMission?.status, extraMission?.expiresAt, extraMission?.dateKey, player, onUpdatePlayer]);
 
   function handleConcluirQuest(quest: Quest) {
-    const { nextState, droppedItem, leveledUp } = completeQuestWithRewards(player, quest.id);
+    const informado = resultado.trim();
+    const { nextState: completedState, droppedItem, leveledUp } = completeQuestWithRewards(player, quest.id);
+    const nextState: PlayerRPGState = {
+      ...completedState,
+      desafiosDiarios: completedState.desafiosDiarios.map((entry) =>
+        entry.id === quest.id ? { ...entry, resultadoInformado: informado } : entry
+      ),
+    };
+    setConfirmingQuestId(null);
+    setResultado("");
     onUpdatePlayer(nextState, {
       droppedItem,
       leveledUp,
       share: {
         title: quest.titulo,
-        subtitle: quest.metaTexto,
+        subtitle: informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto,
         stats: [
           { label: "XP ganho", value: `+${quest.xpRecompensa}` },
           { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
@@ -177,7 +188,7 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
                 <Text style={styles.doneLabel}>
                   {isCoachPrescription && quest.xpRecompensa === 0
                     ? "✓ ENVIADA — AGUARDANDO AVALIAÇÃO DO PROFESSOR"
-                    : "✓ CONCLUÍDA HOJE"}
+                    : `✓ CONCLUÍDA HOJE${quest.resultadoInformado ? ` • Você fez: ${quest.resultadoInformado}` : ""}`}
                 </Text>
                 {onShareCompleted && !(isCoachPrescription && quest.xpRecompensa === 0) && (
                   <TouchableOpacity
@@ -200,8 +211,31 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
               </>
             ) : isCoachPrescription ? (
               <Text style={styles.warningText}>Execute e envie em Guilda → Professor e séries.</Text>
+            ) : confirmingQuestId === quest.id ? (
+              <View style={styles.confirmBox}>
+                <Text style={styles.questDesc}>
+                  {quest.categoria === "cardio" ? "Quantos minutos você fez?" : "Quantas repetições você fez no total?"}
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder={quest.categoria === "cardio" ? "Ex.: 20 min" : "Ex.: 48 repetições"}
+                  placeholderTextColor="#64748B"
+                  value={resultado}
+                  onChangeText={setResultado}
+                />
+                <TouchableOpacity
+                  style={[styles.completeBtn, !resultado.trim() && styles.disabledBtn]}
+                  disabled={!resultado.trim()}
+                  onPress={() => handleConcluirQuest(quest)}
+                >
+                  <Text style={styles.completeBtnText}>Confirmar conclusão</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setConfirmingQuestId(null); setResultado(""); }}>
+                  <Text style={styles.cancelText}>Voltar</Text>
+                </TouchableOpacity>
+              </View>
             ) : (
-              <TouchableOpacity style={styles.completeBtn} onPress={() => handleConcluirQuest(quest)}>
+              <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
                 <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
               </TouchableOpacity>
             )}
@@ -236,4 +270,8 @@ const styles = StyleSheet.create({
   completeBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
   shareBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, marginTop: 6 },
   shareBtnText: { color: "#67E8F9", fontSize: 12, fontWeight: "800" },
+  confirmBox: { gap: 8, marginTop: 4 },
+  input: { backgroundColor: "#0F172A", borderWidth: 1, borderColor: "#334155", borderRadius: 7, paddingHorizontal: 11, paddingVertical: 9, color: "#FFFFFF", fontSize: 14 },
+  disabledBtn: { opacity: 0.45 },
+  cancelText: { color: "#94A3B8", fontSize: 12, fontWeight: "700", textAlign: "center" },
 });

@@ -50,7 +50,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isMaster());
       allow create, update: if signedIn() && request.auth.uid == userId;
-      allow delete: if isMaster();
+      allow delete: if isMaster() || (signedIn() && request.auth.uid == userId);
     }
 
     // Ranking regional
@@ -192,6 +192,25 @@ service cloud.firestore {
         && request.resource.data.members == resource.data.members
         && request.resource.data.requestedBy == resource.data.requestedBy;
       allow delete: if signedIn() && request.auth.uid in resource.data.members;
+    }
+
+    // Bloqueios entre usuários
+    match /blocks/{blockId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && blockId == request.auth.uid + "_" + request.resource.data.blockedUid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Denúncias (só o master lê)
+    match /reports/{reportId} {
+      allow read: if isMaster();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 500;
+      allow update, delete: if isMaster();
     }
 
     // Conversas e mensagens

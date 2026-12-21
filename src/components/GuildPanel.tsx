@@ -11,6 +11,7 @@ import {
   GuildDoc,
   GuildMember,
   isMasterEmail,
+  loadAllGuildMembers,
   loadGuildMembers,
   loadGuilds,
   loadMyMemberships,
@@ -60,6 +61,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const [editDesc, setEditDesc] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [joinRequests, setJoinRequests] = useState<Array<{ guild: GuildDoc; member: GuildMember }>>([]);
+  const [allMembers, setAllMembers] = useState<GuildMember[]>([]);
 
   const myProfile: PublicProfile = useMemo(
     () =>
@@ -96,17 +98,62 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   }, [guilds, regiao, showAll, master, uid, myMemberships]);
   const pendingGuilds = master ? guilds.filter((guild) => guild.verificationStatus === "pending") : [];
 
+  // Rank regional das guildas: soma o XP de todos os membros ativos.
+  const currentWeekKey = (() => {
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+  })();
+  const guildStats = useMemo(() => {
+    const profileByUid = new Map(profiles.map((person) => [person.uid, person]));
+    const stats = new Map<string, { totalXp: number; weeklyXp: number; members: number }>();
+    for (const member of allMembers) {
+      if (member.status !== "active") continue;
+      const profile = profileByUid.get(member.uid);
+      const entry = stats.get(member.guildId) ?? { totalXp: 0, weeklyXp: 0, members: 0 };
+      entry.totalXp += profile?.totalXp ?? 0;
+      entry.weeklyXp += profile?.weeklyXpWeekKey === currentWeekKey ? profile.weeklyXp ?? 0 : 0;
+      entry.members += 1;
+      stats.set(member.guildId, entry);
+    }
+    return stats;
+  }, [allMembers, profiles, currentWeekKey]);
+  const regionalGuildRank = useMemo(() => {
+    const byRegion = new Map<string, GuildDoc[]>();
+    for (const guild of guilds) {
+      if (guild.verificationStatus !== "verified") continue;
+      byRegion.set(guild.regiao, [...(byRegion.get(guild.regiao) ?? []), guild]);
+    }
+    const positions = new Map<string, number>();
+    for (const list of byRegion.values()) {
+      [...list]
+        .sort((a, b) => (guildStats.get(b.guildId)?.totalXp ?? 0) - (guildStats.get(a.guildId)?.totalXp ?? 0))
+        .forEach((guild, index) => positions.set(guild.guildId, index + 1));
+    }
+    return positions;
+  }, [guilds, guildStats]);
+  const weeklyChallenge = useMemo(
+    () =>
+      guilds
+        .filter((guild) => guild.verificationStatus === "verified" && guild.regiao === regiao)
+        .sort((a, b) => (guildStats.get(b.guildId)?.weeklyXp ?? 0) - (guildStats.get(a.guildId)?.weeklyXp ?? 0))
+        .slice(0, 5),
+    [guilds, guildStats, regiao]
+  );
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       if (master) await ensureSeedGuilds().catch(() => undefined);
-      const [guildList, mine, legacyMembership, people] = await Promise.all([
+      const [guildList, mine, legacyMembership, people, everyone] = await Promise.all([
         loadGuilds(),
         loadMyMemberships(uid).catch(() => [] as GuildMember[]),
         loadGuildMembership(uid),
         loadPublicProfiles().catch(() => [] as PublicProfile[]),
+        loadAllGuildMembers().catch(() => [] as GuildMember[]),
       ]);
+      setAllMembers(everyone);
       // Corrige pedido antigo do master que ficou pendente: aprova sozinho.
       if (master) {
         const pendingMine = mine.filter((member) => member.status === "pending");
@@ -300,6 +347,19 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
         )}
       </View>
 
+      {weeklyChallenge.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>🏆 DESAFIO SEMANAL DAS GUILDAS • {regiao.toUpperCase()}</Text>
+          <Text style={styles.muted}>XP somado dos membros nesta semana. Zera toda segunda-feira.</Text>
+          {weeklyChallenge.map((guild, index) => (
+            <View key={guild.guildId} style={styles.memberRow}>
+              <Text style={styles.body}>#{index + 1} {guild.nome}</Text>
+              <Text style={styles.meta}>{guildStats.get(guild.guildId)?.weeklyXp ?? 0} XP na semana</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       {joinRequests.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>PEDIDOS PARA ENTRAR NA GUILDA • {joinRequests.length}</Text>
@@ -386,6 +446,11 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
               {guild.regiao}
               {mine ? ` • Você: ${ROLE_LABEL[mine.role]}${mine.status === "pending" ? " (aguardando aprovação)" : ""}` : ""}
             </Text>
+            {guild.verificationStatus === "verified" && (
+              <Text style={styles.meta}>
+                🏆 Rank regional #{regionalGuildRank.get(guild.guildId) ?? "-"} • {guildStats.get(guild.guildId)?.totalXp ?? 0} XP dos membros • {guildStats.get(guild.guildId)?.members ?? 0} membros
+              </Text>
+            )}
             {!!guild.descricao && <Text style={styles.description}>{guild.descricao}</Text>}
             <View style={styles.row}>
               {!mine && guild.verificationStatus === "verified" && (
