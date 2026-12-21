@@ -438,3 +438,30 @@ export async function reportUser(uid: string, reportedUid: string, reason: strin
     createdAt: Date.now(),
   });
 }
+
+export interface UserReport {
+  id: string;
+  uid: string;
+  reportedUid: string;
+  reason: string;
+  createdAt: number;
+}
+
+/** Denúncias recebidas (só o master consegue ler, pelas regras). */
+export async function loadReports(max = 100): Promise<UserReport[]> {
+  const snap = await getDocs(query(collection(db, "reports"), orderBy("createdAt", "desc"), limit(max)));
+  return snap.docs.map((entry) => {
+    const data = entry.data();
+    return {
+      id: entry.id,
+      uid: str(data.uid),
+      reportedUid: str(data.reportedUid),
+      reason: str(data.reason),
+      createdAt: num(data.createdAt),
+    };
+  });
+}
+
+export async function deleteReport(reportId: string): Promise<void> {
+  await deleteDoc(doc(db, "reports", reportId));
+}

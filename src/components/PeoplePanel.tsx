@@ -6,6 +6,7 @@ import { auth, db } from "../firebaseConfig";
 import {
   acceptConnection,
   blockUser,
+  deleteReport,
   ChatMessage,
   Connection,
   isMasterEmail,
@@ -13,6 +14,7 @@ import {
   loadConnections,
   loadMessages,
   loadMyMemberships,
+  loadReports,
   loadPublicProfiles,
   pairIdFor,
   PublicProfile,
@@ -21,6 +23,7 @@ import {
   requestConnection,
   sendMessage,
   unblockUser,
+  UserReport,
   updatePublicProfile,
 } from "../services/community";
 
@@ -46,6 +49,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [blockedUids, setBlockedUids] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [reports, setReports] = useState<UserReport[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -59,6 +63,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
       setProfiles(people);
       setConnections(links);
       setBlockedUids(blocked);
+      if (master) setReports(await loadReports().catch(() => [] as UserReport[]));
       const me = people.find((person) => person.uid === uid);
       if (me) {
         setMyName(me.displayName);
@@ -69,7 +74,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [uid]);
+  }, [uid, master]);
 
   useEffect(() => {
     void refresh();
@@ -291,6 +296,40 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
               <Text style={styles.primaryText}>Enviar</Text>
             </TouchableOpacity>
           </View>
+        </View>
+      )}
+
+      {master && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>🚨 DENÚNCIAS RECEBIDAS • {reports.length}</Text>
+          <Text style={styles.muted}>Só você, como master, vê esta lista.</Text>
+          {reports.length ? (
+            reports.map((report) => {
+              const reported = profiles.find((person) => person.uid === report.reportedUid);
+              const reporter = profiles.find((person) => person.uid === report.uid);
+              return (
+                <View key={report.id} style={styles.rowBetween}>
+                  <View style={styles.personInfo}>
+                    <Text style={styles.body}>
+                      {reported?.displayName ?? report.reportedUid} denunciado por {reporter?.displayName ?? report.uid}
+                    </Text>
+                    <Text style={styles.muted}>
+                      {new Date(report.createdAt).toLocaleString()} • {report.reason}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.smallButton}
+                    disabled={saving}
+                    onPress={() => void run(() => deleteReport(report.id), "Denúncia marcada como resolvida.")}
+                  >
+                    <Text style={styles.smallButtonText}>Resolver</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })
+          ) : (
+            <Text style={styles.muted}>Nenhuma denúncia por aqui. 🎉</Text>
+          )}
         </View>
       )}
 
