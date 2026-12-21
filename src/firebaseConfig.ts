@@ -7,7 +7,6 @@ import {
   type Persistence,
 } from "firebase/auth";
 import { initializeFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
 import { Platform } from "react-native";
 
 // getReactNativePersistence only exists in Firebase Auth's React Native
@@ -48,4 +47,3 @@ export const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
 });
 
-export const storage = getStorage(app);

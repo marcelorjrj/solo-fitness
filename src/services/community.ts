@@ -441,7 +441,7 @@ export async function reportUser(
     uid,
     reportedUid,
     reason: reason.slice(0, 1000),
-    photoURL: photoURL?.trim() ? photoURL.trim().slice(0, 500) : null,
+    photoURL: photoURL?.trim() ? photoURL.trim().slice(0, 700000) : null,
     evidenceMessages: (evidenceMessages ?? []).slice(-10).map((text) => text.slice(0, 500)),
     createdAt: Date.now(),
   });
