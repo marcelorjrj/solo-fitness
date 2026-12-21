@@ -24,6 +24,7 @@ import {
   setGuildMember,
   updateGuild,
 } from "../services/community";
+import { pickAndUploadPhoto } from "../services/photoUpload";
 import {
   createGuildMembership,
   GuildMembership,
@@ -533,6 +534,19 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
                 value={editPhoto}
                 onChangeText={setEditPhoto}
               />
+              {!!editPhoto.trim() && <Image source={{ uri: editPhoto.trim() }} style={styles.guildPhoto} />}
+              <TouchableOpacity
+                style={[styles.smallButton, (updating || saving) && styles.disabled]}
+                disabled={updating || saving}
+                onPress={() =>
+                  void run(async () => {
+                    const url = await pickAndUploadPhoto(uid, "guildPhotos");
+                    if (url) setEditPhoto(url);
+                  }, "Foto enviada! Toque em Salvar dados da academia para aplicar.")
+                }
+              >
+                <Text style={styles.smallButtonText}>📷 Enviar foto da academia</Text>
+              </TouchableOpacity>
               <TextInput style={styles.input} placeholder="Descrição" placeholderTextColor="#64748B" value={editDesc} onChangeText={setEditDesc} />
               <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={handleSaveGuildInfo}>
                 <Text style={styles.joinText}>Salvar dados da academia</Text>

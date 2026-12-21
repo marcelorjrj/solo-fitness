@@ -31,6 +31,7 @@ import {
   UserReport,
   updatePublicProfile,
 } from "../services/community";
+import { pickAndUploadPhoto } from "../services/photoUpload";
 
 interface Props {
   uid: string;
@@ -188,7 +189,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>MEU PERFIL {master ? "• MASTER" : ""}</Text>
         <Text style={styles.muted}>
-          {regiao} • Nível {nivel}. A foto é só a de perfil, por link de imagem (sem envio de arquivos por enquanto).
+          {regiao} • Nível {nivel}. Envie uma foto do aparelho ou cole um link de imagem.
         </Text>
         <TextInput style={styles.input} placeholder="Seu nome no app" placeholderTextColor="#64748B" value={myName} onChangeText={setMyName} />
         <TextInput
@@ -200,6 +201,18 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
           onChangeText={setMyPhoto}
         />
         {!!myPhoto.trim() && <Image source={{ uri: myPhoto.trim() }} style={styles.avatar} />}
+        <TouchableOpacity
+          style={[styles.smallButton, saving && styles.disabled]}
+          disabled={saving}
+          onPress={() =>
+            void run(async () => {
+              const url = await pickAndUploadPhoto(uid, "profilePhotos");
+              if (url) setMyPhoto(url);
+            }, "Foto enviada! Toque em Salvar perfil para aplicar.")
+          }
+        >
+          <Text style={styles.smallButtonText}>📷 Enviar foto do aparelho</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} disabled={saving} onPress={() => void saveMyProfile()}>
           <Text style={styles.primaryText}>Salvar perfil</Text>
         </TouchableOpacity>
@@ -359,6 +372,18 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
             onChangeText={setReportPhoto}
           />
           {!!reportPhoto.trim() && <Image source={{ uri: reportPhoto.trim() }} style={styles.reportPhoto} />}
+          <TouchableOpacity
+            style={[styles.smallButton, saving && styles.disabled]}
+            disabled={saving}
+            onPress={() =>
+              void run(async () => {
+                const url = await pickAndUploadPhoto(uid, "reportPhotos");
+                if (url) setReportPhoto(url);
+              }, "Foto da prova anexada.")
+            }
+          >
+            <Text style={styles.smallButtonText}>📷 Anexar foto/print do aparelho</Text>
+          </TouchableOpacity>
           <View style={styles.row}>
             <TouchableOpacity
               style={[styles.primaryButton, (saving || !reportText.trim()) && styles.disabled]}

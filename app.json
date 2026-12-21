@@ -25,6 +25,12 @@
         {
           "color": "#22D3EE"
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Solo Fitness usa suas fotos para perfil, guilda e provas de denúncia."
+        }
       ]
     ]
   }
