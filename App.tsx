@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,10 +15,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
-  signInWithPhoneNumber,
-  RecaptchaVerifier,
   User,
-  ConfirmationResult,
 } from 'firebase/auth';
 import { auth, googleProvider } from './src/firebaseConfig';
 import { SoloRpgScreen } from './src/screens/SoloRpgScreen';
@@ -28,16 +25,11 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
 
   // Estados de formulário de autenticação
-  const [authMode, setAuthMode] = useState<'email' | 'phone'>('email');
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('+55');
-  const [smsCode, setSmsCode] = useState('');
-  const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [systemMsg, setSystemMsg] = useState<string | null>(null);
-  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -88,50 +80,6 @@ export default function App() {
     }
   };
 
-  const handleSendSms = async () => {
-    setSystemMsg(null);
-    if (Platform.OS !== 'web') {
-      setSystemMsg('Login por telefone via RecaptchaVerifier funciona na versão Web.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (!recaptchaRef.current) {
-        recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-container', {
-          size: 'invisible',
-        });
-      }
-      const result = await signInWithPhoneNumber(auth, phone.trim(), recaptchaRef.current);
-      setConfirmation(result);
-      setSystemMsg('Código SMS enviado! Digite o código recebido.');
-    } catch (e: unknown) {
-      const msg =
-        e instanceof Error
-          ? e.message
-          : 'Erro ao enviar SMS. Verifique o formato +55DDDNUMERO.';
-      setSystemMsg(msg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleVerifySms = async () => {
-    if (!confirmation) return;
-    setSystemMsg(null);
-    setSubmitting(true);
-    try {
-      await confirmation.confirm(smsCode.trim());
-      setConfirmation(null);
-      setSmsCode('');
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Código SMS inválido.';
-      setSystemMsg(msg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   if (!authReady) {
     return (
       <SafeAreaView style={styles.container}>
@@ -162,22 +110,6 @@ export default function App() {
             Entre ou cadastre-se para salvar treino, dieta, XP, itens e ranking na sua conta.
           </Text>
 
-          <View style={styles.modeTabs}>
-            <TouchableOpacity
-              style={[styles.modeTab, authMode === 'email' && styles.modeTabActive]}
-              onPress={() => setAuthMode('email')}
-            >
-              <Text style={styles.modeTabText}>E-mail e Senha</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.modeTab, authMode === 'phone' && styles.modeTabActive]}
-              onPress={() => setAuthMode('phone')}
-            >
-              <Text style={styles.modeTabText}>Número (SMS)</Text>
-            </TouchableOpacity>
-          </View>
-
-          {authMode === 'email' ? (
             <View style={styles.formGap}>
               <TextInput
                 style={styles.input}
@@ -222,50 +154,6 @@ export default function App() {
                 </Text>
               </TouchableOpacity>
             </View>
-          ) : (
-            <View style={styles.formGap}>
-              <TextInput
-                style={styles.input}
-                placeholder="+5521999999999"
-                placeholderTextColor="#64748B"
-                keyboardType="phone-pad"
-                value={phone}
-                onChangeText={setPhone}
-              />
-              {!confirmation ? (
-                <TouchableOpacity
-                  style={styles.primaryBtn}
-                  onPress={handleSendSms}
-                  disabled={submitting}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {submitting ? 'ENVIANDO...' : 'ENVIAR CÓDIGO SMS'}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Código de 6 dígitos"
-                    placeholderTextColor="#64748B"
-                    keyboardType="number-pad"
-                    value={smsCode}
-                    onChangeText={setSmsCode}
-                  />
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={handleVerifySms}
-                    disabled={submitting}
-                  >
-                    <Text style={styles.primaryBtnText}>
-                      {submitting ? 'VERIFICANDO...' : 'CONFIRMAR CÓDIGO'}
-                    </Text>
-                  </TouchableOpacity>
-                </>
-              )}
-              {Platform.OS === 'web' && <View nativeID="recaptcha-container" />}
-            </View>
-          )}
 
           <View style={styles.divider} />
 
@@ -320,20 +208,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   subtitleText: { color: '#94A3B8', fontSize: 13, marginBottom: 14, lineHeight: 18 },
-  modeTabs: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  modeTab: {
-    flex: 1,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 229, 255, 0.3)',
-    borderRadius: 6,
-    alignItems: 'center',
-  },
-  modeTabActive: {
-    backgroundColor: 'rgba(0, 229, 255, 0.18)',
-    borderColor: '#00E5FF',
-  },
-  modeTabText: { color: '#E2E8F0', fontSize: 12, fontWeight: 'bold' },
   formGap: { gap: 10 },
   input: {
     backgroundColor: '#0F172A',
