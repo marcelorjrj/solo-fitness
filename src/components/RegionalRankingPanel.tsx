@@ -8,6 +8,7 @@ import {
   syncRegionalRankingEntry,
 } from "../services/regionalRanking";
 import { detectCurrentRegion } from "../services/geolocation";
+import { shareMoment } from "../services/shareMoment";
 import {
   acceptConnection,
   Connection,
@@ -133,6 +134,31 @@ export function RegionalRankingPanel({
             : `Ranking de onde você está: ${player.regiao}`}
       </Text>
       {friendNotice && <Text style={styles.friendNotice}>{friendNotice}</Text>}
+      {entries.some((entry) => entry.uid === uid) && (
+        <TouchableOpacity
+          style={styles.locateBtn}
+          onPress={() => {
+            const pos = entries.findIndex((entry) => entry.uid === uid) + 1;
+            void shareMoment({
+              kind: "conquista",
+              playerName: nomeUsuario || "Caçador",
+              rankTitle: getHunterRankTitle(player.nivel),
+              nivel: player.nivel,
+              regiao: player.regiao,
+              title: `Sou o #${pos} de ${player.regiao}!`,
+              subtitle: "Ranking dos caçadores da cidade no Solo Fitness. Consegue me passar?",
+              stats: [
+                { label: "Posição", value: `#${pos}` },
+                { label: "Nível", value: String(player.nivel) },
+                { label: "Cidade", value: player.regiao },
+              ],
+              accent: "#FBBF24",
+            }).catch(() => undefined);
+          }}
+        >
+          <Text style={styles.locateText}>📣 Compartilhar minha posição</Text>
+        </TouchableOpacity>
+      )}
       {semLocalizacao && (
         <TouchableOpacity style={styles.locateBtn} onPress={() => void atualizarLocalizacao()} disabled={localizando}>
           <Text style={styles.locateText}>{localizando ? "Localizando…" : "Usar minha localização"}</Text>

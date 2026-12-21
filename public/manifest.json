@@ -1,0 +1,13 @@
+{
+  "name": "Solo Fitness",
+  "short_name": "Solo Fitness",
+  "description": "Treine, evolua e suba de rank como um caçador.",
+  "start_url": "/solo-fitness/",
+  "scope": "/solo-fitness/",
+  "display": "standalone",
+  "background_color": "#050B14",
+  "theme_color": "#050B14",
+  "icons": [
+    { "src": "/solo-fitness/favicon.ico", "sizes": "any", "type": "image/x-icon", "purpose": "any" }
+  ]
+}

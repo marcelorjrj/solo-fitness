@@ -50,6 +50,7 @@ export interface PublicProfile {
   weeklyXp?: number;
   weeklyXpWeekKey?: string;
   streakDays?: number;
+  inviteCode?: string;
 }
 
 export interface GuildDoc extends Guild {
@@ -120,6 +121,7 @@ export async function ensurePublicProfile(profile: Omit<PublicProfile, "updatedA
     weeklyXp: profile.weeklyXp ?? num(existing?.weeklyXp),
     weeklyXpWeekKey: profile.weeklyXpWeekKey ?? str(existing?.weeklyXpWeekKey),
     streakDays: profile.streakDays ?? num(existing?.streakDays),
+    inviteCode: profile.uid.slice(0, 8).toUpperCase(),
   };
   await setDoc(ref, next, { merge: true });
   return next;
@@ -531,4 +533,156 @@ export async function banUser(uid: string, hours: number | null, reason: string)
 
 export async function unbanUser(uid: string): Promise<void> {
   await deleteDoc(doc(db, "bans", uid));
+}
+
+// ---------- Duelos entre caçadores ----------
+
+export interface Duel {
+  id: string;
+  challengerUid: string;
+  challengerName: string;
+  challengerPower: number;
+  opponentUid: string;
+  opponentName: string;
+  opponentPower: number;
+  status: "pending" | "resolved" | "declined";
+  winnerUid: string | null;
+  log: string[];
+  claimedBy: string[];
+  createdAt: number;
+}
+
+function duelFromDoc(id: string, data: Record<string, unknown>): Duel {
+  return {
+    id,
+    challengerUid: str(data.challengerUid),
+    challengerName: str(data.challengerName) || "Caçador",
+    challengerPower: num(data.challengerPower),
+    opponentUid: str(data.opponentUid),
+    opponentName: str(data.opponentName) || "Caçador",
+    opponentPower: num(data.opponentPower),
+    status: data.status === "resolved" || data.status === "declined" ? data.status : "pending",
+    winnerUid: typeof data.winnerUid === "string" ? data.winnerUid : null,
+    log: Array.isArray(data.log) ? data.log.filter((t): t is string => typeof t === "string") : [],
+    claimedBy: Array.isArray(data.claimedBy) ? data.claimedBy.filter((t): t is string => typeof t === "string") : [],
+    createdAt: num(data.createdAt),
+  };
+}
+
+export async function createDuel(
+  challenger: { uid: string; name: string; power: number },
+  opponent: { uid: string; name: string; power: number }
+): Promise<void> {
+  await addDoc(collection(db, "duels"), {
+    challengerUid: challenger.uid,
+    challengerName: challenger.name,
+    challengerPower: challenger.power,
+    opponentUid: opponent.uid,
+    opponentName: opponent.name,
+    opponentPower: opponent.power,
+    status: "pending",
+    winnerUid: null,
+    log: [],
+    claimedBy: [],
+    createdAt: Date.now(),
+  });
+}
+
+export async function loadMyDuels(uid: string): Promise<Duel[]> {
+  const [sent, received] = await Promise.all([
+    getDocs(query(collection(db, "duels"), where("challengerUid", "==", uid))),
+    getDocs(query(collection(db, "duels"), where("opponentUid", "==", uid))),
+  ]);
+  const map = new Map<string, Duel>();
+  [...sent.docs, ...received.docs].forEach((entry) => map.set(entry.id, duelFromDoc(entry.id, entry.data())));
+  return [...map.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
+}
+
+/** Aceita e resolve o duelo na hora, com registro dos golpes. */
+export async function acceptDuel(duel: Duel): Promise<Duel> {
+  let hpA = 100 + duel.challengerPower;
+  let hpB = 100 + duel.opponentPower;
+  const log: string[] = [];
+  let turn = 0;
+  while (hpA > 0 && hpB > 0 && turn < 30) {
+    turn += 1;
+    const critA = Math.random() < 0.15;
+    const dmgA = Math.round((6 + duel.challengerPower * 0.35) * (0.7 + Math.random() * 0.6) * (critA ? 1.8 : 1));
+    hpB -= dmgA;
+    log.push(`⚔️ ${duel.challengerName} golpeia${critA ? " CRÍTICO" : ""}: -${dmgA} HP`);
+    if (hpB <= 0) break;
+    const critB = Math.random() < 0.15;
+    const dmgB = Math.round((6 + duel.opponentPower * 0.35) * (0.7 + Math.random() * 0.6) * (critB ? 1.8 : 1));
+    hpA -= dmgB;
+    log.push(`🛡️ ${duel.opponentName} revida${critB ? " CRÍTICO" : ""}: -${dmgB} HP`);
+  }
+  const winnerUid = hpB <= 0 ? duel.challengerUid : duel.opponentUid;
+  const winnerName = winnerUid === duel.challengerUid ? duel.challengerName : duel.opponentName;
+  log.push(`🏆 ${winnerName} venceu o duelo!`);
+  await updateDoc(doc(db, "duels", duel.id), { status: "resolved", winnerUid, log });
+  return { ...duel, status: "resolved", winnerUid, log };
+}
+
+export async function declineDuel(duelId: string): Promise<void> {
+  await updateDoc(doc(db, "duels", duelId), { status: "declined" });
+}
+
+export async function claimDuelReward(duel: Duel, uid: string): Promise<void> {
+  await updateDoc(doc(db, "duels", duel.id), { claimedBy: [...duel.claimedBy, uid] });
+}
+
+// ---------- Convite com bônus ----------
+
+export function inviteCodeFor(uid: string): string {
+  return uid.slice(0, 8).toUpperCase();
+}
+
+export interface Referral {
+  inviteeUid: string;
+  inviteeName: string;
+  inviterUid: string;
+  claimedByInviter: boolean;
+  createdAt: number;
+}
+
+/** Registra quem convidou (uma vez por conta). Retorna false se já tinha convite. */
+export async function registerReferral(
+  inviteeUid: string,
+  inviteeName: string,
+  code: string
+): Promise<boolean> {
+  const existing = await getDoc(doc(db, "referrals", inviteeUid));
+  if (existing.exists()) return false;
+  const snap = await getDocs(
+    query(collection(db, "publicProfiles"), where("inviteCode", "==", code.trim().toUpperCase()), limit(1))
+  );
+  if (snap.empty) throw new Error("Código de convite não encontrado. Confira e tente de novo.");
+  const inviterUid = snap.docs[0].id;
+  if (inviterUid === inviteeUid) throw new Error("Você não pode usar o próprio código de convite.");
+  await setDoc(doc(db, "referrals", inviteeUid), {
+    inviteeUid,
+    inviteeName,
+    inviterUid,
+    claimedByInviter: false,
+    createdAt: Date.now(),
+  });
+  return true;
+}
+
+export async function loadMyReferrals(uid: string): Promise<Referral[]> {
+  const snap = await getDocs(query(collection(db, "referrals"), where("inviterUid", "==", uid)));
+  return snap.docs.map((entry) => {
+    const data = entry.data();
+    return {
+      inviteeUid: entry.id,
+      inviteeName: str(data.inviteeName) || "Novo caçador",
+      inviterUid: uid,
+      claimedByInviter: data.claimedByInviter === true,
+      createdAt: num(data.createdAt),
+    };
+  });
+}
+
+export async function claimReferralBonus(inviteeUid: string): Promise<void> {
+  await updateDoc(doc(db, "referrals", inviteeUid), { claimedByInviter: true });
 }

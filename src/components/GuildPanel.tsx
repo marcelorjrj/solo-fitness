@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebaseConfig";
 import { CoachPanel } from "./CoachPanel";
 import {
@@ -25,6 +25,7 @@ import {
   updateGuild,
 } from "../services/community";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import { shareMoment } from "../services/shareMoment";
 import {
   createGuildMembership,
   GuildMembership,
@@ -204,6 +205,25 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
     void refresh();
   }, [refresh]);
 
+  const [qrHandled, setQrHandled] = useState(false);
+  useEffect(() => {
+    if (qrHandled || loading || Platform.OS !== "web" || typeof window === "undefined") return;
+    const guildId = new URLSearchParams(window.location.search).get("guilda");
+    if (!guildId) return;
+    const guild = guilds.find((entry) => entry.guildId === guildId);
+    if (!guild) return;
+    setQrHandled(true);
+    if (myMemberships.some((entry) => entry.guildId === guildId)) {
+      setNotice(`Você já faz parte de ${guild.nome}.`);
+      return;
+    }
+    void run(
+      () => requestJoinGuild(guild.guildId, { uid, displayName, photoURL: auth.currentUser?.photoURL ?? null, regiao, nivel: 1, updatedAt: Date.now() }),
+      `Pedido de entrada enviado para ${guild.nome}! O dono ou um professor precisa aprovar.`
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guilds, loading, qrHandled]);
+
   useEffect(() => {
     if (!manageGuild) return;
     setEditName(manageGuild.nome);
@@ -358,6 +378,28 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
               <Text style={styles.meta}>{guildStats.get(guild.guildId)?.weeklyXp ?? 0} XP na semana</Text>
             </View>
           ))}
+          <TouchableOpacity
+            style={styles.smallButton}
+            onPress={() => {
+              const leader = weeklyChallenge[0];
+              void shareMoment({
+                kind: "conquista",
+                playerName: displayName,
+                rankTitle: "Caçador",
+                nivel: 1,
+                regiao,
+                title: `Desafio semanal das guildas de ${regiao}`,
+                subtitle: leader ? `${leader.nome} lidera com ${guildStats.get(leader.guildId)?.weeklyXp ?? 0} XP na semana. Sua academia aguenta?` : "Sua academia aguenta?",
+                stats: weeklyChallenge.slice(0, 3).map((guild, index) => ({
+                  label: `#${index + 1}`,
+                  value: `${guild.nome} • ${guildStats.get(guild.guildId)?.weeklyXp ?? 0} XP`,
+                })),
+                accent: "#FBBF24",
+              }).catch(() => undefined);
+            }}
+          >
+            <Text style={styles.smallButtonText}>📣 Compartilhar desafio</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -551,6 +593,16 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
               <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={handleSaveGuildInfo}>
                 <Text style={styles.joinText}>Salvar dados da academia</Text>
               </TouchableOpacity>
+              <Text style={styles.sectionTitle}>QR CODE DA ACADEMIA</Text>
+              <Text style={styles.muted}>Imprima e cole na academia: o aluno escaneia, entra no app e já pede entrada nesta guilda.</Text>
+              <Image
+                source={{
+                  uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(
+                    `https://marcelorjrj.github.io/solo-fitness/?guilda=${manageGuild.guildId}`
+                  )}`,
+                }}
+                style={styles.qrImage}
+              />
             </>
           )}
 
@@ -758,6 +810,7 @@ const styles = StyleSheet.create({
   input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
   memberRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
   memberInfo: { flex: 1, minWidth: 120, gap: 2 },
+  qrImage: { width: 180, height: 180, alignSelf: "center", borderRadius: 8, backgroundColor: "#FFFFFF" },
   smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7 },
   smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
   dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },

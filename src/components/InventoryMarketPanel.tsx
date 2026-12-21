@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
+import { RarityShine } from "./RarityShine";
 import {
   EquipmentSlot,
   PlayerRPGState,
@@ -57,6 +58,9 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
               key={item.id}
               style={[styles.itemCard, { borderColor: rarity.color }]}
             >
+              {(item.raridade === "epico" || item.raridade === "lendario") && (
+                <RarityShine color={rarity.color} strong={item.raridade === "lendario"} />
+              )}
               <View style={styles.itemTop}>
                 <Text style={[styles.itemName, { color: rarity.color }]}>{item.nome}</Text>
                 <Text style={styles.slotText}>{rarity.label.toUpperCase()} • {item.slot.toUpperCase()}</Text>
@@ -104,6 +108,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 10,
     gap: 4,
+    overflow: "hidden",
   },
   itemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   itemName: { fontSize: 14, fontWeight: "800" },

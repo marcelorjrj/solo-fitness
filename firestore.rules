@@ -219,6 +219,24 @@ service cloud.firestore {
       allow create, update, delete: if isMaster();
     }
 
+    // Duelos entre caçadores
+    match /duels/{duelId} {
+      allow read: if isMaster() || (signedIn() && (request.auth.uid == resource.data.challengerUid || request.auth.uid == resource.data.opponentUid));
+      allow create: if signedIn() && request.auth.uid == request.resource.data.challengerUid
+        && request.resource.data.status == "pending";
+      allow update: if isMaster() || (signedIn() && (request.auth.uid == resource.data.challengerUid || request.auth.uid == resource.data.opponentUid));
+      allow delete: if isMaster();
+    }
+
+    // Convites com bônus (quem convidou / quem entrou)
+    match /referrals/{inviteeId} {
+      allow read: if isMaster() || (signedIn() && (request.auth.uid == inviteeId || request.auth.uid == resource.data.inviterUid));
+      allow create: if signedIn() && request.auth.uid == inviteeId
+        && request.resource.data.inviterUid != inviteeId;
+      allow update: if isMaster() || (signedIn() && request.auth.uid == resource.data.inviterUid);
+      allow delete: if isMaster();
+    }
+
     // Conversas e mensagens
     match /conversations/{pairId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;

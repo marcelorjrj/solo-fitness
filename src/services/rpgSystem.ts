@@ -233,3 +233,14 @@ export function getTotalEffectiveStats(state: PlayerRPGState): Record<StatType, 
   });
   return total;
 }
+
+/** Concede XP/moedas (duelo, convite) tratando subida de nível. */
+export function grantXpCoins(state: PlayerRPGState, xpGain: number, coinsGain: number): PlayerRPGState {
+  let nivel = state.nivel;
+  let xp = state.xp + xpGain;
+  while (xp >= getXpForNextLevel(nivel)) {
+    xp -= getXpForNextLevel(nivel);
+    nivel += 1;
+  }
+  return { ...state, nivel, xp, moedas: (state.moedas ?? 0) + coinsGain };
+}

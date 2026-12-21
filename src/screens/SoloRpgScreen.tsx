@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { auth } from "../firebaseConfig";
-import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getTotalXp, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
+import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getTotalXp, grantXpCoins, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
 import { loadAndSyncPlayerState, readCachedPlayerState, savePlayerState } from "../services/playerPersistence";
 import { syncRegionalRankingEntry } from "../services/regionalRanking";
 import { detectCurrentRegion } from "../services/geolocation";
@@ -14,6 +14,8 @@ import { FreeWorkoutPanel } from "../components/FreeWorkoutPanel";
 import { RunningPanel } from "../components/RunningPanel";
 import { GuildPanel } from "../components/GuildPanel";
 import { PeoplePanel } from "../components/PeoplePanel";
+import { DuelPanel } from "../components/DuelPanel";
+import { InstallAppButton } from "../components/InstallAppButton";
 import { ensurePublicProfile, ensureSeedGuilds, isBanActive, isMasterEmail, loadBan, UserBan } from "../services/community";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
@@ -318,9 +320,11 @@ export function SoloRpgScreen() {
       setRecentDrop({ item: feedback.droppedItem, sourceLabel: "Drop obtido em missão concluída" });
       setShareMoment(dropMoment(user, nextState, feedback.droppedItem, "Drop de missão concluída"));
     } else if (feedback.leveledUp) {
+      const rankAntes = resolveHunterRankTitle(playerRef.current.nivel);
+      const rankDepois = resolveHunterRankTitle(nextState.nivel);
       setShareMoment(buildMoment(user, nextState, {
         kind: "conquista",
-        title: `Nível ${nextState.nivel} alcançado!`,
+        title: rankDepois !== rankAntes ? `Subi para o ${rankDepois}!` : `Nível ${nextState.nivel} alcançado!`,
         subtitle: feedback.share?.subtitle || "Mais um passo na jornada do caçador.",
         accent: "#FBBF24",
         stats: [
@@ -342,6 +346,16 @@ export function SoloRpgScreen() {
   const handleInventoryUpdate = useCallback(async (nextState: PlayerRPGState, feedback?: string) => {
     await persistLocallyAndToCloud(nextState, user, feedback);
   }, [persistLocallyAndToCloud, user]);
+  const handleReward = useCallback(
+    (xp: number, coins: number, label: string) => {
+      void persistLocallyAndToCloud(
+        grantXpCoins(playerRef.current, xp, coins),
+        user,
+        `🎁 ${label}: +${xp} XP${coins ? ` e +${coins} moedas` : ""}!`
+      );
+    },
+    [persistLocallyAndToCloud, user]
+  );
   const handleRunComplete = useCallback(async (draft: RunDraft) => {
     const result = completeRun(playerRef.current, draft);
     if (!result.duplicate) {
@@ -512,6 +526,8 @@ export function SoloRpgScreen() {
             <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("corrida")}><Text style={styles.quickTitle}>Corrida</Text><Text style={styles.quickHint}>Registrar km e ritmo</Text></TouchableOpacity>
             <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Professor</Text><Text style={styles.quickHint}>Séries prescritas e avaliações</Text></TouchableOpacity>
           </View>
+          <InstallAppButton />
+          {user && <DuelPanel uid={user.uid} onReward={handleReward} />}
           <PlayerAvatar player={player} />
           <View style={styles.card}><Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text><Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text><Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text><Text style={styles.statLine}>Nível: {player.nivel}</Text><Text style={styles.statLine}>Corridas: {totalRunKm.toFixed(2)} km acumulados</Text><Text style={styles.statLine}>Itens no inventário: {player.inventario.length}</Text></View>
           <View style={styles.card}><Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>{([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}</View>
@@ -585,7 +601,7 @@ export function SoloRpgScreen() {
               })}
             </View>
             {peopleMode === "pessoas" ? (
-              <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} />
+              <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} onReward={handleReward} />
             ) : (
               <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />
             )}

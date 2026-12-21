@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { deleteUser, updateProfile } from "firebase/auth";
 import { deleteDoc, doc } from "firebase/firestore";
 import { auth, db } from "../firebaseConfig";
 import {
   acceptConnection,
   banUser,
+  claimReferralBonus,
+  createDuel,
+  inviteCodeFor,
+  loadMyReferrals,
+  Referral,
+  registerReferral,
   blockUser,
   deleteReport,
   isBanActive,
@@ -38,9 +44,10 @@ interface Props {
   displayName: string;
   regiao: string;
   nivel: number;
+  onReward: (xp: number, coins: number, label: string) => void;
 }
 
-export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
+export function PeoplePanel({ uid, displayName, regiao, nivel, onReward }: Props) {
   const master = isMasterEmail(auth.currentUser?.email);
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -62,6 +69,15 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
   const [reportPhoto, setReportPhoto] = useState("");
   const [banning, setBanning] = useState<PublicProfile | null>(null);
   const [banReason, setBanReason] = useState("");
+  const [inviteInput, setInviteInput] = useState("");
+  const [referrals, setReferrals] = useState<Referral[]>([]);
+
+  useEffect(() => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const code = new URLSearchParams(window.location.search).get("convite");
+      if (code) setInviteInput(code.toUpperCase());
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -75,6 +91,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
       setProfiles(people);
       setConnections(links);
       setBlockedUids(blocked);
+      setReferrals(await loadMyReferrals(uid).catch(() => [] as Referral[]));
       if (master) {
         setReports(await loadReports().catch(() => [] as UserReport[]));
         setBans(await loadAllBans().catch(() => [] as UserBan[]));
@@ -219,6 +236,74 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
       </View>
 
       <View style={styles.card}>
+        <Text style={styles.cardTitle}>🎁 CONVIDE E GANHE XP</Text>
+        <Text style={styles.muted}>
+          Seu código: <Text style={styles.body}>{inviteCodeFor(uid)}</Text> — quem entrar com ele ganha +100 XP, e você ganha +100 XP por cada amigo que entrar.
+        </Text>
+        <TouchableOpacity
+          style={styles.primaryButton}
+          disabled={saving}
+          onPress={() =>
+            void run(async () => {
+              const link = `https://marcelorjrj.github.io/solo-fitness/?convite=${inviteCodeFor(uid)}`;
+              const text = `⚔️ Entra no Solo Fitness comigo! Treine, suba de nível e dispute o ranking da nossa cidade. Use meu convite e ganhe +100 XP: ${link}`;
+              if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.share) {
+                await navigator.share({ title: "Solo Fitness", text, url: link });
+              } else if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.clipboard) {
+                await navigator.clipboard.writeText(text);
+              } else {
+                await Share.share({ message: text });
+              }
+            }, "Convite pronto para compartilhar!")
+          }
+        >
+          <Text style={styles.primaryText}>Compartilhar meu convite</Text>
+        </TouchableOpacity>
+        {referrals.filter((entry) => !entry.claimedByInviter).map((entry) => (
+          <View key={entry.inviteeUid} style={styles.rowBetween}>
+            <Text style={styles.body}>🎉 {entry.inviteeName} entrou pelo seu convite!</Text>
+            <TouchableOpacity
+              style={styles.smallButton}
+              disabled={saving}
+              onPress={() =>
+                void run(async () => {
+                  await claimReferralBonus(entry.inviteeUid);
+                  onReward(100, 0, "Bônus de convite");
+                }, "+100 XP de bônus de convite coletado!")
+              }
+            >
+              <Text style={styles.smallButtonText}>Coletar +100 XP</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
+        <Text style={styles.muted}>Recebeu um convite? Digite o código (uma vez por conta):</Text>
+        <View style={styles.row}>
+          <TextInput
+            style={[styles.input, styles.messageInput]}
+            placeholder="Código do convite"
+            placeholderTextColor="#64748B"
+            autoCapitalize="characters"
+            value={inviteInput}
+            onChangeText={setInviteInput}
+          />
+          <TouchableOpacity
+            style={[styles.smallButton, (saving || !inviteInput.trim()) && styles.disabled]}
+            disabled={saving || !inviteInput.trim()}
+            onPress={() =>
+              void run(async () => {
+                const registered = await registerReferral(uid, displayName, inviteInput);
+                if (!registered) throw new Error("Você já usou um código de convite nesta conta.");
+                setInviteInput("");
+                onReward(100, 0, "Bônus de boas-vindas do convite");
+              }, "🎁 +100 XP de boas-vindas!")
+            }
+          >
+            <Text style={styles.smallButtonText}>Usar código</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View style={styles.card}>
         <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>PESSOAS • {others.length}</Text>
           <TouchableOpacity onPress={() => void refresh()}>
@@ -266,6 +351,22 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   )}
                   <TouchableOpacity style={styles.smallButton} onPress={() => setChatWith(chatWith?.uid === person.uid ? null : person)}>
                     <Text style={styles.smallButtonText}>Mensagem</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.smallButton}
+                    disabled={saving}
+                    onPress={() =>
+                      void run(
+                        () =>
+                          createDuel(
+                            { uid, name: displayName, power: nivel * 12 },
+                            { uid: person.uid, name: person.displayName, power: person.nivel * 12 }
+                          ),
+                        `⚔️ Desafio enviado para ${person.displayName}! Ele aceita na aba Início.`
+                      )
+                    }
+                  >
+                    <Text style={styles.smallButtonText}>⚔️ Duelo</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.ghostButton}

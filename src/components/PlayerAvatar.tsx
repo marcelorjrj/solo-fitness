@@ -1,5 +1,5 @@
-import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Animated, View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import {
   EquipmentSlot,
   getTotalEffectiveStats,
@@ -38,6 +38,31 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string }> = [
 ];
 
 export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) {
+  const breath = useRef(new Animated.Value(0)).current;
+  const auraPulse = useRef(new Animated.Value(0)).current;
+  const swing = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loops = [
+      Animated.loop(Animated.sequence([
+        Animated.timing(breath, { toValue: 1, duration: 1400, useNativeDriver: true }),
+        Animated.timing(breath, { toValue: 0, duration: 1400, useNativeDriver: true }),
+      ])),
+      Animated.loop(Animated.sequence([
+        Animated.timing(auraPulse, { toValue: 1, duration: 1100, useNativeDriver: true }),
+        Animated.timing(auraPulse, { toValue: 0, duration: 1100, useNativeDriver: true }),
+      ])),
+      Animated.loop(Animated.sequence([
+        Animated.timing(swing, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(swing, { toValue: 0, duration: 900, useNativeDriver: true }),
+      ])),
+    ];
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop) => loop.stop());
+  }, [breath, auraPulse, swing]);
+  const breathY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
+  const auraScale = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
+  const auraOpacity = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
+  const swingRotate = swing.interpolate({ inputRange: [0, 1], outputRange: ["-14deg", "18deg"] });
   const statsEfetivos = getTotalEffectiveStats(player);
   const auraObj = AURAS.find((a) => a.id === player.aparencia.aura) ?? AURAS[0];
 
@@ -70,9 +95,10 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
 
       <View style={styles.avatarStage}>
         {/* Camada de Aura */}
-        <View
+        <Animated.View
           style={[
             styles.auraRing,
+            { transform: [{ scale: auraScale }], opacity: auraOpacity },
             auraObj.id !== "nenhuma" && {
               borderColor: auraObj.cor,
               backgroundColor: `${auraObj.cor}22`,
@@ -80,9 +106,10 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
           ]}
         >
           {/* Cabeça + Cabelo / Elmo */}
-          <View
+          <Animated.View
             style={[
               styles.head,
+              { transform: [{ translateY: breathY }] },
               {
                 backgroundColor: itemCabeca ? RARITY_COLOR[itemCabeca.raridade] : player.aparencia.corPele,
                 borderColor: itemCabeca ? "#FFFFFF" : player.aparencia.cabelo,
@@ -90,7 +117,7 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
             ]}
           >
             <View style={[styles.hairBand, { backgroundColor: player.aparencia.cabelo }]} />
-          </View>
+          </Animated.View>
 
           {/* Tronco + Braços/Luvas */}
           <View style={styles.upperBodyRow}>
@@ -123,10 +150,13 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
               ]}
             />
             {itemAcessorio && (
-              <View
+              <Animated.View
                 style={[
                   styles.weaponAccent,
-                  { backgroundColor: RARITY_COLOR[itemAcessorio.raridade] },
+                  {
+                    backgroundColor: RARITY_COLOR[itemAcessorio.raridade],
+                    transform: [{ rotate: swingRotate }],
+                  },
                 ]}
               />
             )}
@@ -151,7 +181,7 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
               ]}
             />
           </View>
-        </View>
+        </Animated.View>
       </View>
 
       {/* Status Totais (Base + Equipamentos) */}
@@ -225,7 +255,6 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
   );
 }
 
-import { TouchableOpacity } from "react-native";
 
 const styles = StyleSheet.create({
   container: {
