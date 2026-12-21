@@ -8,7 +8,8 @@
     "userInterfaceStyle": "light",
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/icon.png"
     },
     "experiments": {
       "baseUrl": "/solo-fitness"
