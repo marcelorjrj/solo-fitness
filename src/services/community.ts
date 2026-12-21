@@ -430,11 +430,19 @@ export async function loadBlockedUids(uid: string): Promise<string[]> {
   return snap.docs.map((entry) => str(entry.data().blockedUid)).filter(Boolean);
 }
 
-export async function reportUser(uid: string, reportedUid: string, reason: string): Promise<void> {
+export async function reportUser(
+  uid: string,
+  reportedUid: string,
+  reason: string,
+  photoURL?: string | null,
+  evidenceMessages?: string[]
+): Promise<void> {
   await addDoc(collection(db, "reports"), {
     uid,
     reportedUid,
-    reason: reason.slice(0, 500),
+    reason: reason.slice(0, 1000),
+    photoURL: photoURL?.trim() ? photoURL.trim().slice(0, 500) : null,
+    evidenceMessages: (evidenceMessages ?? []).slice(-10).map((text) => text.slice(0, 500)),
     createdAt: Date.now(),
   });
 }
@@ -444,6 +452,8 @@ export interface UserReport {
   uid: string;
   reportedUid: string;
   reason: string;
+  photoURL: string | null;
+  evidenceMessages: string[];
   createdAt: number;
 }
 
@@ -457,6 +467,10 @@ export async function loadReports(max = 100): Promise<UserReport[]> {
       uid: str(data.uid),
       reportedUid: str(data.reportedUid),
       reason: str(data.reason),
+      photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
+      evidenceMessages: Array.isArray(data.evidenceMessages)
+        ? data.evidenceMessages.filter((text): text is string => typeof text === "string")
+        : [],
       createdAt: num(data.createdAt),
     };
   });
@@ -464,4 +478,57 @@ export async function loadReports(max = 100): Promise<UserReport[]> {
 
 export async function deleteReport(reportId: string): Promise<void> {
   await deleteDoc(doc(db, "reports", reportId));
+}
+
+// ---------- Banimento (master) ----------
+
+export interface UserBan {
+  uid: string;
+  /** null = banimento definitivo. */
+  bannedUntil: number | null;
+  reason: string;
+  createdAt: number;
+}
+
+export function isBanActive(ban: UserBan | null): boolean {
+  return !!ban && (ban.bannedUntil === null || ban.bannedUntil > Date.now());
+}
+
+export async function loadBan(uid: string): Promise<UserBan | null> {
+  const snap = await getDoc(doc(db, "bans", uid));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return {
+    uid,
+    bannedUntil: typeof data.bannedUntil === "number" ? data.bannedUntil : null,
+    reason: str(data.reason),
+    createdAt: num(data.createdAt),
+  };
+}
+
+export async function loadAllBans(): Promise<UserBan[]> {
+  const snap = await getDocs(collection(db, "bans"));
+  return snap.docs.map((entry) => {
+    const data = entry.data();
+    return {
+      uid: entry.id,
+      bannedUntil: typeof data.bannedUntil === "number" ? data.bannedUntil : null,
+      reason: str(data.reason),
+      createdAt: num(data.createdAt),
+    };
+  });
+}
+
+/** hours null = definitivo. */
+export async function banUser(uid: string, hours: number | null, reason: string): Promise<void> {
+  await setDoc(doc(db, "bans", uid), {
+    uid,
+    bannedUntil: hours === null ? null : Date.now() + hours * 3_600_000,
+    reason: reason.slice(0, 500),
+    createdAt: Date.now(),
+  });
+}
+
+export async function unbanUser(uid: string): Promise<void> {
+  await deleteDoc(doc(db, "bans", uid));
 }

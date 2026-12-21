@@ -209,8 +209,14 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.reason is string
-        && request.resource.data.reason.size() <= 500;
+        && request.resource.data.reason.size() <= 1000;
       allow update, delete: if isMaster();
+    }
+
+    // Banimentos (master cria/remove; a pessoa lê o próprio)
+    match /bans/{userId} {
+      allow read: if isMaster() || (signedIn() && request.auth.uid == userId);
+      allow create, update, delete: if isMaster();
     }
 
     // Conversas e mensagens

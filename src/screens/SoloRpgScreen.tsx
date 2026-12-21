@@ -14,7 +14,7 @@ import { FreeWorkoutPanel } from "../components/FreeWorkoutPanel";
 import { RunningPanel } from "../components/RunningPanel";
 import { GuildPanel } from "../components/GuildPanel";
 import { PeoplePanel } from "../components/PeoplePanel";
-import { ensurePublicProfile, ensureSeedGuilds, isMasterEmail } from "../services/community";
+import { ensurePublicProfile, ensureSeedGuilds, isBanActive, isMasterEmail, loadBan, UserBan } from "../services/community";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
@@ -66,6 +66,7 @@ export function SoloRpgScreen() {
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [remindersOn, setRemindersOn] = useState(false);
+  const [ban, setBan] = useState<UserBan | null>(null);
   const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
@@ -218,6 +219,8 @@ export function SoloRpgScreen() {
       if (!currentUser) { const initial = createInitialPlayerState(); playerRef.current = initial; setPlayer(initial); setLoadingState(false); setSavingState(false); return; }
       setLoadingState(true);
       try {
+        const currentBan = await loadBan(currentUser.uid).catch(() => null);
+        setBan(isBanActive(currentBan) && !isMasterEmail(currentUser.email) ? currentBan : null);
         const cached = await readCachedPlayerState(currentUser.uid);
         if (cached) { playerRef.current = cached; setPlayer(cached); setLoadingState(false); }
         const loaded = await loadAndSyncPlayerState(currentUser.uid);
@@ -380,6 +383,24 @@ export function SoloRpgScreen() {
   const rankTitle = resolveHunterRankTitle(player.nivel);
   const displayName = user?.displayName || user?.email || (user?.uid ? `Caçador #${user.uid.slice(0, 6)}` : "Jogador");
   if (loadingState) return <SafeAreaView style={styles.container}><View style={styles.centerBox}><Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text></View></SafeAreaView>;
+  if (ban) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centerBox}>
+          <Text style={styles.alertTitle}>🚫 CONTA SUSPENSA</Text>
+          <Text style={styles.rankSub}>
+            {ban.bannedUntil
+              ? `Você está banido até ${new Date(ban.bannedUntil).toLocaleString()}.`
+              : "Você foi banido definitivamente do Solo Fitness."}
+          </Text>
+          {!!ban.reason && <Text style={styles.rankSub}>Motivo: {ban.reason}</Text>}
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => void handleLogout()}>
+            <Text style={styles.logoutText}>Sair</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   const tabs: Array<{ key: ActiveTab; label: string }> = [
     { key: "inicio", label: "Início" }, { key: "treinar", label: "Treinar" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Itens" }, { key: "pessoas", label: "Pessoas" },

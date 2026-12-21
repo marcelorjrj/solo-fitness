@@ -5,11 +5,14 @@ import { deleteDoc, doc } from "firebase/firestore";
 import { auth, db } from "../firebaseConfig";
 import {
   acceptConnection,
+  banUser,
   blockUser,
   deleteReport,
+  isBanActive,
   ChatMessage,
   Connection,
   isMasterEmail,
+  loadAllBans,
   loadBlockedUids,
   loadConnections,
   loadMessages,
@@ -22,7 +25,9 @@ import {
   reportUser,
   requestConnection,
   sendMessage,
+  unbanUser,
   unblockUser,
+  UserBan,
   UserReport,
   updatePublicProfile,
 } from "../services/community";
@@ -50,6 +55,12 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
   const [blockedUids, setBlockedUids] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reports, setReports] = useState<UserReport[]>([]);
+  const [bans, setBans] = useState<UserBan[]>([]);
+  const [reporting, setReporting] = useState<PublicProfile | null>(null);
+  const [reportText, setReportText] = useState("");
+  const [reportPhoto, setReportPhoto] = useState("");
+  const [banning, setBanning] = useState<PublicProfile | null>(null);
+  const [banReason, setBanReason] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -63,7 +74,10 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
       setProfiles(people);
       setConnections(links);
       setBlockedUids(blocked);
-      if (master) setReports(await loadReports().catch(() => [] as UserReport[]));
+      if (master) {
+        setReports(await loadReports().catch(() => [] as UserReport[]));
+        setBans(await loadAllBans().catch(() => [] as UserBan[]));
+      }
       const me = people.find((person) => person.uid === uid);
       if (me) {
         setMyName(me.displayName);
@@ -216,6 +230,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   <Text style={styles.muted}>
                     {person.regiao || "Sem região"} • Nv. {person.nivel}
                     {link?.status === "accepted" ? " • Amigos" : link ? " • Pedido pendente" : ""}
+                    {master && isBanActive(bans.find((entry) => entry.uid === person.uid) ?? null)
+                      ? ` • 🚫 Banido${bans.find((entry) => entry.uid === person.uid)?.bannedUntil ? ` até ${new Date(bans.find((entry) => entry.uid === person.uid)!.bannedUntil!).toLocaleString()}` : " (definitivo)"}`
+                      : ""}
                   </Text>
                 </View>
                 <View style={styles.actions}>
@@ -240,10 +257,30 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   <TouchableOpacity
                     style={styles.ghostButton}
                     disabled={saving}
-                    onPress={() => void run(() => reportUser(uid, person.uid, "Denúncia pelo app"), `Denúncia enviada. Obrigado por avisar.`)}
+                    onPress={() => { setReporting(person); setReportText(""); setReportPhoto(""); }}
                   >
                     <Text style={styles.ghostText}>Denunciar</Text>
                   </TouchableOpacity>
+                  {master && (() => {
+                    const ban = bans.find((entry) => entry.uid === person.uid);
+                    return isBanActive(ban ?? null) ? (
+                      <TouchableOpacity
+                        style={styles.smallButton}
+                        disabled={saving}
+                        onPress={() => void run(() => unbanUser(person.uid), `${person.displayName} desbanido.`)}
+                      >
+                        <Text style={styles.smallButtonText}>Desbanir</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.ghostButton}
+                        disabled={saving}
+                        onPress={() => { setBanning(person); setBanReason(""); }}
+                      >
+                        <Text style={styles.ghostText}>Banir</Text>
+                      </TouchableOpacity>
+                    );
+                  })()}
                   <TouchableOpacity
                     style={styles.ghostButton}
                     disabled={saving}
@@ -299,6 +336,104 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
         </View>
       )}
 
+      {reporting && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>DENUNCIAR {reporting.displayName.toUpperCase()}</Text>
+          <Text style={styles.muted}>
+            Conte o que aconteceu. Se vocês conversaram no app, as últimas mensagens vão anexadas como prova.
+          </Text>
+          <TextInput
+            style={[styles.input, styles.messageInput]}
+            placeholder="Descreva o problema (obrigatório)"
+            placeholderTextColor="#64748B"
+            value={reportText}
+            onChangeText={setReportText}
+            multiline
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Link de uma foto/print como prova (opcional)"
+            placeholderTextColor="#64748B"
+            autoCapitalize="none"
+            value={reportPhoto}
+            onChangeText={setReportPhoto}
+          />
+          {!!reportPhoto.trim() && <Image source={{ uri: reportPhoto.trim() }} style={styles.reportPhoto} />}
+          <View style={styles.row}>
+            <TouchableOpacity
+              style={[styles.primaryButton, (saving || !reportText.trim()) && styles.disabled]}
+              disabled={saving || !reportText.trim()}
+              onPress={() =>
+                void run(async () => {
+                  const evidence = await loadMessages(pairIdFor(uid, reporting.uid))
+                    .then((list) =>
+                      list.slice(-10).map((message) => `${message.senderUid === uid ? "Eu" : reporting.displayName}: ${message.text}`)
+                    )
+                    .catch(() => [] as string[]);
+                  await reportUser(uid, reporting.uid, reportText.trim(), reportPhoto.trim() || null, evidence);
+                  setReporting(null);
+                }, "Denúncia enviada com as provas. Obrigado por avisar.")
+              }
+            >
+              <Text style={styles.primaryText}>Enviar denúncia</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => setReporting(null)}>
+              <Text style={styles.ghostText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {master && banning && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>BANIR {banning.displayName.toUpperCase()}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Motivo do banimento (a pessoa vê)"
+            placeholderTextColor="#64748B"
+            value={banReason}
+            onChangeText={setBanReason}
+          />
+          <View style={styles.actions}>
+            {[
+              { label: "1 hora", hours: 1 },
+              { label: "24 horas", hours: 24 },
+              { label: "7 dias", hours: 24 * 7 },
+              { label: "30 dias", hours: 24 * 30 },
+            ].map((option) => (
+              <TouchableOpacity
+                key={option.label}
+                style={styles.smallButton}
+                disabled={saving}
+                onPress={() =>
+                  void run(async () => {
+                    await banUser(banning.uid, option.hours, banReason.trim() || "Violação das regras do app.");
+                    setBanning(null);
+                  }, `${banning.displayName} banido por ${option.label}.`)
+                }
+              >
+                <Text style={styles.smallButtonText}>{option.label}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              style={styles.dangerButton}
+              disabled={saving}
+              onPress={() =>
+                void run(async () => {
+                  await banUser(banning.uid, null, banReason.trim() || "Violação das regras do app.");
+                  setBanning(null);
+                }, `${banning.displayName} banido definitivamente.`)
+              }
+            >
+              <Text style={styles.dangerText}>Definitivo</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => setBanning(null)}>
+              <Text style={styles.ghostText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {master && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>🚨 DENÚNCIAS RECEBIDAS • {reports.length}</Text>
@@ -316,6 +451,10 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                     <Text style={styles.muted}>
                       {new Date(report.createdAt).toLocaleString()} • {report.reason}
                     </Text>
+                    {report.photoURL && <Image source={{ uri: report.photoURL }} style={styles.reportPhoto} />}
+                    {report.evidenceMessages.length > 0 && (
+                      <Text style={styles.muted}>Conversa anexada:{"\n"}{report.evidenceMessages.join("\n")}</Text>
+                    )}
                   </View>
                   <TouchableOpacity
                     style={styles.smallButton}
@@ -411,4 +550,5 @@ const styles = StyleSheet.create({
   dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
   dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
   dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
+  reportPhoto: { width: 160, height: 160, borderRadius: 10, marginTop: 6 },
 });
