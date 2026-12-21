@@ -239,7 +239,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
                   </View>
                 )}
                 <View style={styles.personInfo}>
-                  <Text style={styles.body}>{person.displayName}</Text>
+                  <Text style={styles.body} numberOfLines={1}>{person.displayName}</Text>
                   <Text style={styles.muted}>
                     {person.regiao || "Sem região"} • Nv. {person.nivel}
                     {link?.status === "accepted" ? " • Amigos" : link ? " • Pedido pendente" : ""}
@@ -502,7 +502,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel }: Props) {
           <Text style={styles.cardTitle}>BLOQUEADOS • {blockedPeople.length}</Text>
           {blockedPeople.map((person) => (
             <View key={person.uid} style={styles.rowBetween}>
-              <Text style={styles.body}>{person.displayName}</Text>
+              <Text style={styles.body} numberOfLines={1}>{person.displayName}</Text>
               <TouchableOpacity
                 style={styles.smallButton}
                 disabled={saving}
@@ -563,8 +563,8 @@ const styles = StyleSheet.create({
   avatarFallback: { backgroundColor: "#164E63", alignItems: "center", justifyContent: "center" },
   avatarLetter: { color: "#ECFEFF", fontWeight: "900", fontSize: 16 },
   personRow: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
-  personInfo: { flex: 1, minWidth: 130, gap: 2 },
-  actions: { flexDirection: "row", gap: 6, flexWrap: "wrap" },
+  personInfo: { flex: 1, minWidth: 0, gap: 2 },
+  actions: { flexDirection: "row", gap: 6, flexWrap: "wrap", width: "100%" },
   bubble: { gap: 2, padding: 10, borderRadius: 8, maxWidth: "92%" },
   bubbleMine: { alignSelf: "flex-end", backgroundColor: "rgba(34,211,238,0.16)" },
   bubbleTheirs: { alignSelf: "flex-start", backgroundColor: "#101D30" },

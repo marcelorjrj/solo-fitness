@@ -157,8 +157,8 @@ export function RegionalRankingPanel({
               <View key={item.uid} style={[styles.rowCard, ehVoce && styles.rowCardMe]}>
                 <View style={styles.rowLeft}>
                   <Text style={styles.posText}>#{idx + 1}</Text>
-                  <View>
-                    <Text style={styles.nameText}>{name} {ehVoce ? "(Você)" : ""}</Text>
+                  <View style={styles.nameBox}>
+                    <Text style={styles.nameText} numberOfLines={1}>{name} {ehVoce ? "(Você)" : ""}</Text>
                     <Text style={styles.metaSub}>{item.rankTitle || getHunterRankTitle(item.nivel)} • Poder {item.poderTotal || 0}</Text>
                   </View>
                 </View>
@@ -187,7 +187,7 @@ export function RegionalRankingPanel({
                           disabled={busy}
                           onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido cancelado.")}
                         >
-                          <Text style={styles.friendGhostText}>Pedido enviado • Cancelar</Text>
+                          <Text style={styles.friendGhostText}>Cancelar pedido</Text>
                         </TouchableOpacity>
                       );
                     }
@@ -234,13 +234,14 @@ const styles = StyleSheet.create({
   mutedText: { color: "#9CA3AF", fontSize: 12 },
   errorText: { color: "#F87171", fontSize: 12 },
   listBox: { gap: 8, marginTop: 4 },
-  rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 8, padding: 10 },
+  rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 8, padding: 10 },
   rowCardMe: { borderColor: "#38BDF8", backgroundColor: "#172554" },
-  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
+  nameBox: { flex: 1, minWidth: 0 },
   posText: { color: "#FBBF24", fontSize: 15, fontWeight: "800", width: 28 },
   nameText: { color: "#F9FAFB", fontSize: 14, fontWeight: "700" },
   metaSub: { color: "#9CA3AF", fontSize: 11 },
-  rowRight: { alignItems: "flex-end" },
+  rowRight: { alignItems: "flex-end", flexShrink: 0 },
   lvlText: { color: "#38BDF8", fontSize: 13, fontWeight: "800" },
   xpText: { color: "#34D399", fontSize: 11, fontWeight: "700" },
   friendNotice: { color: "#67E8F9", fontSize: 12 },
