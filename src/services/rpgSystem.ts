@@ -35,6 +35,7 @@ export interface PlayerAppearance {
   corPele: string;
   cabelo: string;
   aura: string;
+  sexo?: "masculino" | "feminino";
 }
 
 export interface PlayerRPGState {
@@ -144,7 +145,7 @@ export function createInitialPlayerState(): PlayerRPGState {
   return {
     regiao: "RJ - Teresópolis", nivel: 1, xp: 0, moedas: 100,
     stats: { forca: 10, agilidade: 10, resistencia: 10, vitalidade: 10 },
-    aparencia: { corPele: "#E0AC69", cabelo: "preto", aura: "azul_sistema" },
+    aparencia: { corPele: "#E0AC69", cabelo: "#111827", aura: "azul_sistema", sexo: "masculino" },
     equipados: { cabeca: null, torso: null, maos: null, pernas: null, acessorio: null },
     inventario: [], ultimoResetDiario: getTodayKey(), desafiosDiarios: generateDailyQuests(1),
     desafioInstantaneoAtivo: null, recentExerciseIds: [],

@@ -7,6 +7,7 @@ import {
   PlayerRPGState,
   RPGItem,
 } from "../services/rpgSystem";
+import { HunterSprite } from "./HunterSprite";
 
 interface PlayerAvatarProps {
   player: PlayerRPGState;
@@ -29,12 +30,12 @@ const RARITY_COLOR: Record<ItemRarity, string> = {
   lendario: "#F59E0B",
 };
 
-const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string }> = [
-  { slot: "cabeca", label: "Cabeça" },
-  { slot: "torso", label: "Torso" },
-  { slot: "maos", label: "Mãos" },
-  { slot: "pernas", label: "Pernas" },
-  { slot: "acessorio", label: "Acessório" },
+const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> = [
+  { slot: "cabeca", label: "Cabeça", icon: "⛑️" },
+  { slot: "torso", label: "Torso", icon: "🛡️" },
+  { slot: "maos", label: "Mãos", icon: "🧤" },
+  { slot: "pernas", label: "Pernas", icon: "🥾" },
+  { slot: "acessorio", label: "Arma/Acessório", icon: "⚔️" },
 ];
 
 export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) {
@@ -72,7 +73,7 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
   const itemPernas = player.equipados.pernas;
   const itemAcessorio = player.equipados.acessorio;
 
-  function renderSlotBadge(slot: EquipmentSlot, label: string, item?: RPGItem | null) {
+  function renderSlotBadge(slot: EquipmentSlot, label: string, icon: string, item?: RPGItem | null) {
     return (
       <View
         key={slot}
@@ -81,7 +82,7 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
           { borderColor: item ? RARITY_COLOR[item.raridade] : "#374151" },
         ]}
       >
-        <Text style={styles.slotLabel}>{label}:</Text>
+        <Text style={styles.slotLabel}>{icon} {label}:</Text>
         <Text style={styles.slotValue} numberOfLines={1}>
           {item ? item.nome : "Vazio"}
         </Text>
@@ -94,93 +95,19 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
       <Text style={styles.title}>AVATAR DO CAÇADOR</Text>
 
       <View style={styles.avatarStage}>
-        {/* Camada de Aura */}
         <Animated.View
           style={[
-            styles.auraRing,
-            { transform: [{ scale: auraScale }], opacity: auraOpacity },
-            auraObj.id !== "nenhuma" && {
-              borderColor: auraObj.cor,
-              backgroundColor: `${auraObj.cor}22`,
+            styles.auraGlow,
+            {
+              backgroundColor: auraObj.id !== "nenhuma" ? `${auraObj.cor}33` : "rgba(56,189,248,0.14)",
+              borderColor: auraObj.id !== "nenhuma" ? auraObj.cor : "rgba(56,189,248,0.35)",
+              transform: [{ scale: auraScale }],
+              opacity: auraOpacity,
             },
           ]}
-        >
-          {/* Cabeça + Cabelo / Elmo */}
-          <Animated.View
-            style={[
-              styles.head,
-              { transform: [{ translateY: breathY }] },
-              {
-                backgroundColor: itemCabeca ? RARITY_COLOR[itemCabeca.raridade] : player.aparencia.corPele,
-                borderColor: itemCabeca ? "#FFFFFF" : player.aparencia.cabelo,
-              },
-            ]}
-          >
-            <View style={[styles.hairBand, { backgroundColor: player.aparencia.cabelo }]} />
-          </Animated.View>
-
-          {/* Tronco + Braços/Luvas */}
-          <View style={styles.upperBodyRow}>
-            <View
-              style={[
-                styles.arm,
-                {
-                  backgroundColor: itemMaos
-                    ? RARITY_COLOR[itemMaos.raridade]
-                    : player.aparencia.corPele,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.torso,
-                {
-                  backgroundColor: itemTorso ? RARITY_COLOR[itemTorso.raridade] : "#334155",
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.arm,
-                {
-                  backgroundColor: itemMaos
-                    ? RARITY_COLOR[itemMaos.raridade]
-                    : player.aparencia.corPele,
-                },
-              ]}
-            />
-            {itemAcessorio && (
-              <Animated.View
-                style={[
-                  styles.weaponAccent,
-                  {
-                    backgroundColor: RARITY_COLOR[itemAcessorio.raridade],
-                    transform: [{ rotate: swingRotate }],
-                  },
-                ]}
-              />
-            )}
-          </View>
-
-          {/* Pernas */}
-          <View style={styles.legsRow}>
-            <View
-              style={[
-                styles.leg,
-                {
-                  backgroundColor: itemPernas ? RARITY_COLOR[itemPernas.raridade] : "#1E293B",
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.leg,
-                {
-                  backgroundColor: itemPernas ? RARITY_COLOR[itemPernas.raridade] : "#1E293B",
-                },
-              ]}
-            />
-          </View>
+        />
+        <Animated.View style={{ transform: [{ translateY: breathY }, { rotate: swingRotate }] }}>
+          <HunterSprite player={player} size={190} />
         </Animated.View>
       </View>
 
@@ -194,8 +121,8 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
 
       {/* Slots Equipados */}
       <View style={styles.slotsList}>
-        {SLOTS_ORDEM.map(({ slot, label }) =>
-          renderSlotBadge(slot, label, player.equipados[slot])
+        {SLOTS_ORDEM.map(({ slot, label, icon }) =>
+          renderSlotBadge(slot, label, icon, player.equipados[slot])
         )}
       </View>
 
@@ -203,6 +130,27 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
       {onChangeAppearance && (
         <View style={styles.customBox}>
           <Text style={styles.customTitle}>PERSONALIZAR APARÊNCIA</Text>
+
+          <Text style={styles.subLabel}>Sexo do avatar</Text>
+          <View style={styles.auraRow}>
+            {(
+              [
+                { id: "masculino", label: "♂ Masculino" },
+                { id: "feminino", label: "♀ Feminino" },
+              ] as const
+            ).map((option) => {
+              const ativo = (player.aparencia.sexo ?? "masculino") === option.id;
+              return (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[styles.auraBtn, ativo && styles.auraBtnActive]}
+                  onPress={() => onChangeAppearance({ ...player.aparencia, sexo: option.id })}
+                >
+                  <Text style={styles.auraBtnText}>{option.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <Text style={styles.subLabel}>Tom de Pele</Text>
           <View style={styles.swatchesRow}>
@@ -266,7 +214,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  avatarStage: { alignItems: "center", paddingVertical: 6 },
+  avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 240 },
+  auraGlow: { position: "absolute", width: 215, height: 215, borderRadius: 108, borderWidth: 2 },
   auraRing: {
     width: 128,
     height: 152,

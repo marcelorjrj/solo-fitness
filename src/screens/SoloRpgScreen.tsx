@@ -528,7 +528,12 @@ export function SoloRpgScreen() {
           </View>
           <InstallAppButton />
           {user && <DuelPanel uid={user.uid} onReward={handleReward} />}
-          <PlayerAvatar player={player} />
+          <PlayerAvatar
+            player={player}
+            onChangeAppearance={(aparencia) =>
+              void persistLocallyAndToCloud({ ...playerRef.current, aparencia }, user, "Aparência atualizada!")
+            }
+          />
           <View style={styles.card}><Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text><Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text><Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text><Text style={styles.statLine}>Nível: {player.nivel}</Text><Text style={styles.statLine}>Corridas: {totalRunKm.toFixed(2)} km acumulados</Text><Text style={styles.statLine}>Itens no inventário: {player.inventario.length}</Text></View>
           <View style={styles.card}><Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>{([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}</View>
           {evaluatedWorkouts.length > 0 && (
