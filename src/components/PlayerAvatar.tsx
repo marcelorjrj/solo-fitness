@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Animated, View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import {
   EquipmentSlot,
@@ -42,6 +42,7 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> =
 ];
 
 export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) {
+  const [customOpen, setCustomOpen] = useState(false);
   const breath = useRef(new Animated.Value(0)).current;
   const auraPulse = useRef(new Animated.Value(0)).current;
   const swing = useRef(new Animated.Value(0)).current;
@@ -114,7 +115,7 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
             },
           ]}
         />
-        <Animated.View style={{ transform: [{ translateY: breathY }, { rotate: swingRotate }] }}>
+        <Animated.View style={{ transform: [{ translateY: breathY }] }}>
           <HunterSprite player={player} size={190} />
         </Animated.View>
       </View>
@@ -136,6 +137,13 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
 
       {/* Personalização de Aparência */}
       {onChangeAppearance && (
+        <TouchableOpacity style={styles.customToggle} onPress={() => setCustomOpen((open) => !open)}>
+          <Text style={styles.customToggleText}>
+            🎨 Personalizar avatar {customOpen ? "▲ fechar" : "▼ abrir"}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {onChangeAppearance && customOpen && (
         <View style={styles.customBox}>
           <Text style={styles.customTitle}>PERSONALIZAR APARÊNCIA</Text>
 
@@ -270,6 +278,8 @@ const styles = StyleSheet.create({
   },
   slotLabel: { color: "#9CA3AF", fontSize: 12, fontWeight: "700" },
   slotValue: { color: "#F9FAFB", fontSize: 12, fontWeight: "600", maxWidth: "70%" },
+  customToggle: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 11, alignItems: "center" },
+  customToggleText: { color: "#ECFEFF", fontWeight: "900", fontSize: 13 },
   customBox: { gap: 8, marginTop: 4, borderTopColor: "#1F2937", borderTopWidth: 1, paddingTop: 10 },
   customTitle: { color: "#E5E7EB", fontSize: 13, fontWeight: "800" },
   subLabel: { color: "#9CA3AF", fontSize: 12, fontWeight: "600" },
