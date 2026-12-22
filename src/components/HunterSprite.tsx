@@ -33,11 +33,11 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
   const accessory = player.equipados.acessorio;
 
   const helmet = head ? RARITY_COLOR[head.raridade] : null;
-  const armor = torsoItem ? RARITY_COLOR[torsoItem.raridade] : "#1E3A5F";
+  const armor = player.equippedCosmetics?.armadura ?? (torsoItem ? RARITY_COLOR[torsoItem.raridade] : "#1E3A5F");
   const glove = hands ? RARITY_COLOR[hands.raridade] : skin;
   const pants = legs ? shade(RARITY_COLOR[legs.raridade], 0.55) : "#1F2937";
   const boot = legs ? RARITY_COLOR[legs.raridade] : "#111827";
-  const blade = accessory ? RARITY_COLOR[accessory.raridade] : "#CBD5E1";
+  const blade = player.equippedCosmetics?.espada ?? (accessory ? RARITY_COLOR[accessory.raridade] : "#CBD5E1");
 
   return (
     <Svg width={size} height={size * 1.18} viewBox="0 0 200 236">

@@ -44,10 +44,12 @@ interface Props {
   displayName: string;
   regiao: string;
   nivel: number;
+  moedas: number;
   onReward: (xp: number, coins: number, label: string) => void;
+  onSpendCoins: (amount: number, label: string) => boolean;
 }
 
-export function PeoplePanel({ uid, displayName, regiao, nivel, onReward }: Props) {
+export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward, onSpendCoins }: Props) {
   const master = isMasterEmail(auth.currentUser?.email);
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -368,6 +370,24 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, onReward }: Props
                   >
                     <Text style={styles.smallButtonText}>⚔️ Duelo</Text>
                   </TouchableOpacity>
+                  {moedas >= 100 && (
+                    <TouchableOpacity
+                      style={styles.smallButton}
+                      disabled={saving}
+                      onPress={() =>
+                        void run(async () => {
+                          if (!onSpendCoins(100, "Aposta no duelo")) throw new Error("Moedas insuficientes.");
+                          await createDuel(
+                            { uid, name: displayName, power: nivel * 12 },
+                            { uid: person.uid, name: person.displayName, power: person.nivel * 12 },
+                            100
+                          );
+                        }, `🪙 Duelo valendo 100 moedas enviado para ${person.displayName}! Vencedor leva 200.`)
+                      }
+                    >
+                      <Text style={styles.smallButtonText}>🪙 Duelo 100</Text>
+                    </TouchableOpacity>
+                  )}
                   <TouchableOpacity
                     style={styles.ghostButton}
                     disabled={saving}

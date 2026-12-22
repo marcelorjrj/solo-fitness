@@ -84,12 +84,26 @@ export function SoloRpgScreen() {
       const today = localDateKey();
       const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
       const last = nextState.streakLastDate;
-      const streak = last === today ? (nextState.streakDays ?? 1) : last === yesterday ? (nextState.streakDays ?? 0) + 1 : 1;
+      const twoDaysAgo = localDateKey(new Date(Date.now() - 2 * 86_400_000));
+      const useFreeze =
+        last !== today && last !== yesterday && last === twoDaysAgo && (nextState.streakFreezes ?? 0) > 0;
+      const streak =
+        last === today
+          ? nextState.streakDays ?? 1
+          : last === yesterday || useFreeze
+            ? (nextState.streakDays ?? 0) + 1
+            : 1;
       const currentWeek = weekKey();
       let weeklyXp = (nextState.weeklyXpWeekKey === currentWeek ? nextState.weeklyXp ?? 0 : 0) + gainedXp;
       let nivel = nextState.nivel;
       let xp = nextState.xp;
-      let bonusNote = "";
+      let bonusNote = useFreeze ? " 🧊 Congelar ofensiva usado, sua ofensiva foi salva!" : "";
+      if (nextState.xpPotionUntil && nextState.xpPotionUntil > Date.now()) {
+        weeklyXp += gainedXp;
+        xp += gainedXp;
+        while (xp >= getXpForNextLevel(nivel)) { xp -= getXpForNextLevel(nivel); nivel += 1; }
+        bonusNote += ` 🧪 Poção de XP: +${gainedXp} XP bônus!`;
+      }
       if (last !== today && streak > 0 && streak % 7 === 0) {
         const bonus = 100;
         weeklyXp += bonus;
@@ -106,6 +120,7 @@ export function SoloRpgScreen() {
         bestStreak: Math.max(nextState.bestStreak ?? 0, streak),
         weeklyXp,
         weeklyXpWeekKey: currentWeek,
+        streakFreezes: useFreeze ? (nextState.streakFreezes ?? 1) - 1 : nextState.streakFreezes,
       };
       if (last !== today) {
         finalFeedback = `${feedback ? `${feedback} ` : ""}🔥 Ofensiva: ${streak} ${streak === 1 ? "dia" : "dias"} seguidos!${bonusNote}`;
@@ -356,6 +371,21 @@ export function SoloRpgScreen() {
     },
     [persistLocallyAndToCloud, user]
   );
+  const handleSpendCoins = useCallback(
+    (amount: number, label: string): boolean => {
+      if ((playerRef.current.moedas ?? 0) < amount) {
+        setSystemBanner(`Moedas insuficientes para ${label}. Você tem ${playerRef.current.moedas ?? 0} moedas.`);
+        return false;
+      }
+      void persistLocallyAndToCloud(
+        { ...playerRef.current, moedas: playerRef.current.moedas - amount },
+        user,
+        `🪙 ${label}: -${amount} moedas.`
+      );
+      return true;
+    },
+    [persistLocallyAndToCloud, user]
+  );
   const handleRunComplete = useCallback(async (draft: RunDraft) => {
     const result = completeRun(playerRef.current, draft);
     if (!result.duplicate) {
@@ -527,7 +557,7 @@ export function SoloRpgScreen() {
             <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Professor</Text><Text style={styles.quickHint}>Séries prescritas e avaliações</Text></TouchableOpacity>
           </View>
           <InstallAppButton />
-          {user && <DuelPanel uid={user.uid} onReward={handleReward} />}
+          {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
           <PlayerAvatar
             player={player}
             onChangeAppearance={(aparencia) =>
@@ -580,6 +610,8 @@ export function SoloRpgScreen() {
         {activeTab === "guilda" && user && (
           <GuildPanel
             uid={user.uid}
+            moedas={player.moedas ?? 0}
+            onSpendCoins={handleSpendCoins}
             regiao={player.regiao}
             saving={savingState}
             onSyncPrescriptions={(items) => applyPrescribedReconciliation(user, items)}
@@ -606,7 +638,7 @@ export function SoloRpgScreen() {
               })}
             </View>
             {peopleMode === "pessoas" ? (
-              <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} onReward={handleReward} />
+              <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />
             ) : (
               <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />
             )}

@@ -10,10 +10,12 @@ import {
 
 interface DuelPanelProps {
   uid: string;
+  moedas: number;
   onReward: (xp: number, coins: number, label: string) => void;
+  onSpendCoins: (amount: number, label: string) => boolean;
 }
 
-export function DuelPanel({ uid, onReward }: DuelPanelProps) {
+export function DuelPanel({ uid, moedas, onReward, onSpendCoins }: DuelPanelProps) {
   const [duels, setDuels] = useState<Duel[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -41,7 +43,10 @@ export function DuelPanel({ uid, onReward }: DuelPanelProps) {
   }
 
   const relevant = duels.filter(
-    (duel) => duel.status === "pending" || (duel.status === "resolved" && !duel.claimedBy.includes(uid))
+    (duel) =>
+      duel.status === "pending" ||
+      (duel.status === "resolved" && !duel.claimedBy.includes(uid)) ||
+      (duel.status === "declined" && duel.wager > 0 && duel.challengerUid === uid && !duel.claimedBy.includes(uid))
   );
   if (!relevant.length) return null;
 
@@ -62,8 +67,8 @@ export function DuelPanel({ uid, onReward }: DuelPanelProps) {
             <View key={duel.id} style={styles.duelBox}>
               <Text style={styles.body}>
                 {incoming
-                  ? `⚔️ ${otherName} desafiou você para um duelo!`
-                  : `⏳ Você desafiou ${otherName}. Aguardando ele aceitar…`}
+                  ? `⚔️ ${otherName} desafiou você para um duelo!${duel.wager ? ` Valendo ${duel.wager} moedas de cada um (vencedor leva ${duel.wager * 2}).` : ""}`
+                  : `⏳ Você desafiou ${otherName}. Aguardando ele aceitar…${duel.wager ? ` (${duel.wager} moedas apostadas)` : ""}`}
               </Text>
               {incoming && (
                 <View style={styles.row}>
@@ -72,6 +77,10 @@ export function DuelPanel({ uid, onReward }: DuelPanelProps) {
                     disabled={busy}
                     onPress={() =>
                       void run(async () => {
+                        if (duel.wager > 0 && moedas < duel.wager)
+                          throw new Error(`Você precisa de ${duel.wager} moedas para aceitar esse duelo.`);
+                        if (duel.wager > 0 && !onSpendCoins(duel.wager, "Aposta no duelo"))
+                          throw new Error("Moedas insuficientes.");
                         const resolved = await acceptDuel(duel);
                         setNotice(resolved.log.join("\n"));
                       })
@@ -91,6 +100,25 @@ export function DuelPanel({ uid, onReward }: DuelPanelProps) {
             </View>
           );
         }
+        if (duel.status === "declined") {
+          return (
+            <View key={duel.id} style={styles.duelBox}>
+              <Text style={styles.body}>🚫 {otherName} recusou o duelo.</Text>
+              <TouchableOpacity
+                style={[styles.primaryButton, busy && styles.disabled]}
+                disabled={busy}
+                onPress={() =>
+                  void run(async () => {
+                    await claimDuelReward(duel, uid);
+                    onReward(0, duel.wager, "Aposta devolvida");
+                  })
+                }
+              >
+                <Text style={styles.primaryText}>Receber de volta {duel.wager} moedas</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        }
         const won = duel.winnerUid === uid;
         return (
           <View key={duel.id} style={styles.duelBox}>
@@ -104,12 +132,12 @@ export function DuelPanel({ uid, onReward }: DuelPanelProps) {
               onPress={() =>
                 void run(async () => {
                   await claimDuelReward(duel, uid);
-                  onReward(won ? 40 : 10, won ? 25 : 5, won ? "Vitória no duelo" : "Duelo disputado");
+                  onReward(won ? 40 : 10, (won ? 25 : 5) + (won ? duel.wager * 2 : 0), won ? "Vitória no duelo" : "Duelo disputado");
                 })
               }
             >
               <Text style={styles.primaryText}>
-                Coletar {won ? "+40 XP e 25 moedas" : "+10 XP e 5 moedas"}
+                Coletar {won ? `+40 XP e ${25 + duel.wager * 2} moedas` : "+10 XP e 5 moedas"}
               </Text>
             </TouchableOpacity>
           </View>

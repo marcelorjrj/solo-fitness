@@ -237,6 +237,16 @@ service cloud.firestore {
       allow delete: if isMaster();
     }
 
+    // Tesouro da guilda (doações de moedas)
+    match /guildDonations/{donationId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == request.resource.data.uid
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 100000;
+      allow update, delete: if isMaster();
+    }
+
     // Conversas e mensagens
     match /conversations/{pairId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;

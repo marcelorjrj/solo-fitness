@@ -7,6 +7,9 @@ import {
   approveGuildMember,
   createGuild,
   deleteGuild,
+  donateToGuild,
+  guildBanner,
+  loadGuildTreasuries,
   ensureSeedGuilds,
   GuildDoc,
   GuildMember,
@@ -36,13 +39,15 @@ import { HunterPrescriptionItem } from "../services/prescribedWorkout";
 
 interface GuildPanelProps {
   uid: string;
+  moedas: number;
+  onSpendCoins: (amount: number, label: string) => boolean;
   regiao: string;
   saving: boolean;
   onSyncPrescriptions?: (items: HunterPrescriptionItem[]) => Promise<void> | void;
   onViewInventory?: () => void;
 }
 
-export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInventory }: GuildPanelProps) {
+export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPrescriptions, onViewInventory }: GuildPanelProps) {
   const master = isMasterEmail(auth.currentUser?.email);
   const displayName = auth.currentUser?.displayName || auth.currentUser?.email || `Caçador #${uid.slice(0, 6)}`;
   const [guilds, setGuilds] = useState<GuildDoc[]>([]);
@@ -59,6 +64,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
   const [error, setError] = useState<string | null>(null);
   const [newGuildName, setNewGuildName] = useState("");
   const [editName, setEditName] = useState("");
+  const [treasuries, setTreasuries] = useState<Record<string, number>>({});
   const [editPhoto, setEditPhoto] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -191,6 +197,7 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
       ).flat();
       setJoinRequests(requests);
       setGuilds(guildList);
+      setTreasuries(await loadGuildTreasuries().catch(() => ({} as Record<string, number>)));
       setMyMemberships(mine);
       setLegacy(legacyMembership);
       setProfiles(people);
@@ -495,6 +502,42 @@ export function GuildPanel({ uid, regiao, saving, onSyncPrescriptions, onViewInv
               </Text>
             )}
             {!!guild.descricao && <Text style={styles.description}>{guild.descricao}</Text>}
+            {(() => {
+              const treasury = treasuries[guild.guildId] ?? 0;
+              const banner = guildBanner(treasury);
+              return (
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.meta, banner ? { color: banner.color, fontWeight: "800" } : null]}>
+                    {banner ? `${banner.label} • ` : ""}🪙 Tesouro da guilda: {treasury} moedas
+                    {treasury < 1000 ? ` (faltam ${1000 - treasury} pro estandarte)` : ""}
+                  </Text>
+                  {mine?.status === "active" && (
+                    <View style={styles.row}>
+                      {[100, 500].map((amount) => (
+                        <TouchableOpacity
+                          key={amount}
+                          style={styles.smallButton}
+                          disabled={updating || saving || moedas < amount}
+                          onPress={() =>
+                            void run(async () => {
+                              if (!onSpendCoins(amount, `Doação para ${guild.nome}`))
+                                throw new Error("Moedas insuficientes.");
+                              await donateToGuild(guild.guildId, uid, amount);
+                              setTreasuries((current) => ({
+                                ...current,
+                                [guild.guildId]: (current[guild.guildId] ?? 0) + amount,
+                              }));
+                            }, `🪙 Você doou ${amount} moedas para ${guild.nome}!`)
+                          }
+                        >
+                          <Text style={styles.smallButtonText}>Doar {amount}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
             <View style={styles.row}>
               {!mine && guild.verificationStatus === "verified" && (
                 <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={() => void handleRequestJoin(guild)}>

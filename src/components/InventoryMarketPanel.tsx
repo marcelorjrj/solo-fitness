@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
 import { RarityShine } from "./RarityShine";
+import { buyShopItem, equipShopItem, isEquipped as isCosmeticEquipped, SHOP_ITEMS, ShopItem } from "../services/shop";
 import {
   EquipmentSlot,
   PlayerRPGState,
@@ -37,6 +38,12 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
     onUpdatePlayer(nextState, `Vendeu ${item.nome} por +${item.valorVenda} moedas.`);
   }
 
+  const sections: Array<{ title: string; kinds: ShopItem["kind"][] }> = [
+    { title: "✨ Cosméticos do caçador", kinds: ["aura", "cabelo", "armadura", "espada", "moldura"] },
+    { title: "🏷️ Títulos", kinds: ["titulo"] },
+    { title: "🧪 Consumíveis", kinds: ["consumivel"] },
+  ];
+
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
@@ -44,6 +51,56 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
         <Text style={styles.coinsBadge}>Saldo: {player.moedas} moedas</Text>
       </View>
 
+      <Text style={styles.shopTitle}>🛒 LOJA</Text>
+      <Text style={styles.emptyText}>
+        Gaste suas moedas com cosméticos, títulos e consumíveis.
+        {(player.streakFreezes ?? 0) > 0 ? ` Congelar ofensiva: ${player.streakFreezes}.` : ""}
+        {(player.missionRerolls ?? 0) > 0 ? ` Trocar missão: ${player.missionRerolls}.` : ""}
+        {player.xpPotionUntil && player.xpPotionUntil > Date.now()
+          ? ` Poção de XP ativa até ${new Date(player.xpPotionUntil).toLocaleString()}.`
+          : ""}
+      </Text>
+      {sections.map((section) => (
+        <View key={section.title} style={{ gap: 8 }}>
+          <Text style={styles.sectionTitle}>{section.title}</Text>
+          {SHOP_ITEMS.filter((item) => section.kinds.includes(item.kind)).map((item) => {
+            const owned = item.kind !== "consumivel" && (player.ownedCosmetics ?? []).includes(item.id);
+            const equipped = owned && isCosmeticEquipped(player, item);
+            const rarity = getRarityMeta(item.raridade);
+            const canAfford = (player.moedas ?? 0) >= item.preco;
+            return (
+              <View key={item.id} style={[styles.itemCard, { borderColor: rarity.color }]}>
+                {(item.raridade === "epico" || item.raridade === "lendario") && (
+                  <RarityShine color={rarity.color} strong={item.raridade === "lendario"} />
+                )}
+                <View style={styles.itemTop}>
+                  <Text style={[styles.itemName, { color: rarity.color, flex: 1 }]}>{item.nome}</Text>
+                  <Text style={styles.slotText}>{rarity.label.toUpperCase()}</Text>
+                </View>
+                <Text style={styles.sellValueText}>{item.descricao}</Text>
+                <TouchableOpacity
+                  style={[styles.equipBtn, (!canAfford && !owned) && styles.disabledBtn, equipped && styles.unequipBtn]}
+                  disabled={equipped || (!canAfford && !owned)}
+                  onPress={() => {
+                    if (owned) {
+                      onUpdatePlayer(equipShopItem(player, item), `${item.nome} equipado!`);
+                    } else {
+                      const result = buyShopItem(player, item);
+                      onUpdatePlayer(result.nextState, result.erro ?? `${item.nome} comprado por ${item.preco} moedas!`);
+                    }
+                  }}
+                >
+                  <Text style={styles.btnText}>
+                    {equipped ? "Equipado ✓" : owned ? "Equipar" : `Comprar • ${item.preco} moedas`}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
+      ))}
+
+      <Text style={styles.shopTitle}>🎒 MEU INVENTÁRIO</Text>
       {player.inventario.length === 0 ? (
         <Text style={styles.emptyText}>
           Seu inventário está vazio. Conclua missões diárias, na hora ou treinos avaliados pelo Professor para dropar itens.
@@ -132,4 +189,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   btnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  shopTitle: { color: "#FBBF24", fontSize: 15, fontWeight: "900", letterSpacing: 0.8, marginTop: 6 },
+  sectionTitle: { color: "#E5E7EB", fontSize: 13, fontWeight: "800" },
+  disabledBtn: { opacity: 0.45 },
 });

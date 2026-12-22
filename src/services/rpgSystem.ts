@@ -59,6 +59,13 @@ export interface PlayerRPGState {
   weeklyXp?: number;
   weeklyXpWeekKey?: string;
   onboardingDone?: boolean;
+  /** Loja: cosméticos comprados/equipados e consumíveis. */
+  ownedCosmetics?: string[];
+  equippedCosmetics?: Record<string, string>;
+  titulo?: string;
+  xpPotionUntil?: number;
+  streakFreezes?: number;
+  missionRerolls?: number;
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
 import {
   completeQuestWithRewards,
+  generateDailyQuests,
   getXpForNextLevel,
   PlayerRPGState,
   Quest,
@@ -235,9 +236,32 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
                 </TouchableOpacity>
               </View>
             ) : (
-              <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
-                <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
+                  <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
+                </TouchableOpacity>
+                {(player.missionRerolls ?? 0) > 0 && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      const replacement = generateDailyQuests(player.nivel).find(
+                        (candidate) => !player.desafiosDiarios.some((entry) => entry.id === candidate.id)
+                      ) ?? generateDailyQuests(player.nivel)[0];
+                      onUpdatePlayer(
+                        {
+                          ...player,
+                          missionRerolls: (player.missionRerolls ?? 1) - 1,
+                          desafiosDiarios: player.desafiosDiarios.map((entry) =>
+                            entry.id === quest.id ? { ...replacement, id: `${replacement.id}-troca-${Date.now()}` } : entry
+                          ),
+                        },
+                        { droppedItem: null, leveledUp: false, aviso: `🔄 Missão trocada por: ${replacement.titulo}` }
+                      );
+                    }}
+                  >
+                    <Text style={styles.cancelText}>🔄 Trocar esta missão ({player.missionRerolls} restante{(player.missionRerolls ?? 0) > 1 ? "s" : ""})</Text>
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </View>
         );

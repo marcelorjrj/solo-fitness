@@ -549,6 +549,7 @@ export interface Duel {
   winnerUid: string | null;
   log: string[];
   claimedBy: string[];
+  wager: number;
   createdAt: number;
 }
 
@@ -565,13 +566,15 @@ function duelFromDoc(id: string, data: Record<string, unknown>): Duel {
     winnerUid: typeof data.winnerUid === "string" ? data.winnerUid : null,
     log: Array.isArray(data.log) ? data.log.filter((t): t is string => typeof t === "string") : [],
     claimedBy: Array.isArray(data.claimedBy) ? data.claimedBy.filter((t): t is string => typeof t === "string") : [],
+    wager: num(data.wager),
     createdAt: num(data.createdAt),
   };
 }
 
 export async function createDuel(
   challenger: { uid: string; name: string; power: number },
-  opponent: { uid: string; name: string; power: number }
+  opponent: { uid: string; name: string; power: number },
+  wager = 0
 ): Promise<void> {
   await addDoc(collection(db, "duels"), {
     challengerUid: challenger.uid,
@@ -584,6 +587,7 @@ export async function createDuel(
     winnerUid: null,
     log: [],
     claimedBy: [],
+    wager,
     createdAt: Date.now(),
   });
 }
@@ -685,4 +689,29 @@ export async function loadMyReferrals(uid: string): Promise<Referral[]> {
 
 export async function claimReferralBonus(inviteeUid: string): Promise<void> {
   await updateDoc(doc(db, "referrals", inviteeUid), { claimedByInviter: true });
+}
+
+// ---------- Tesouro da guilda ----------
+
+export async function donateToGuild(guildId: string, uid: string, amount: number): Promise<void> {
+  await addDoc(collection(db, "guildDonations"), { guildId, uid, amount, createdAt: Date.now() });
+}
+
+export async function loadGuildTreasuries(): Promise<Record<string, number>> {
+  const snap = await getDocs(collection(db, "guildDonations"));
+  const totals: Record<string, number> = {};
+  snap.docs.forEach((entry) => {
+    const data = entry.data();
+    const guildId = str(data.guildId);
+    if (guildId) totals[guildId] = (totals[guildId] ?? 0) + num(data.amount);
+  });
+  return totals;
+}
+
+export function guildBanner(treasury: number): { label: string; color: string } | null {
+  if (treasury >= 20000) return { label: "🏰 Estandarte Lendário", color: "#F59E0B" };
+  if (treasury >= 8000) return { label: "⚜️ Estandarte Épico", color: "#C084FC" };
+  if (treasury >= 3000) return { label: "🛡️ Estandarte Raro", color: "#38BDF8" };
+  if (treasury >= 1000) return { label: "🚩 Estandarte da Guilda", color: "#34D399" };
+  return null;
 }

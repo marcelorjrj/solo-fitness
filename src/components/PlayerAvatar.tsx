@@ -21,6 +21,9 @@ const AURAS = [
   { id: "azul_sistema", label: "Azul Sistema", cor: "#38BDF8" },
   { id: "sombra_roxa", label: "Sombra Roxa", cor: "#A855F7" },
   { id: "chama_dourada", label: "Ouro Monarca", cor: "#FBBF24" },
+  { id: "chama_azul", label: "Chama Azul", cor: "#2563EB" },
+  { id: "veneno_verde", label: "Veneno Verde", cor: "#22C55E" },
+  { id: "sakura_rosa", label: "Sakura Rosa", cor: "#EC4899" },
 ];
 
 const RARITY_COLOR: Record<ItemRarity, string> = {
@@ -91,8 +94,13 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>AVATAR DO CAÇADOR</Text>
+    <View
+      style={[
+        styles.container,
+        player.equippedCosmetics?.moldura ? { borderColor: player.equippedCosmetics.moldura, borderWidth: 2 } : null,
+      ]}
+    >
+      <Text style={styles.title}>AVATAR DO CAÇADOR{player.titulo ? ` • ${player.titulo}` : ""}</Text>
 
       <View style={styles.avatarStage}>
         <Animated.View
