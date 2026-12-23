@@ -72,6 +72,7 @@ export interface PlayerRPGState {
   missionRerolls?: number;
   /** Premium: semana (segunda-feira, "AAAA-MM-DD") da última poção semanal coletada. */
   premiumPotionWeekKey?: string;
+  premiumCardDismissedWeekKey?: string;
   /** Premium: dia ("AAAA-MM-DD") em que usou a troca de missão grátis. */
   premiumRerollDateKey?: string;
   /** Pessoa já viu/dispensou o card que explica a localização. */

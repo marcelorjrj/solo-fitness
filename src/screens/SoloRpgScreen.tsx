@@ -660,6 +660,9 @@ export function SoloRpgScreen() {
             expiresAt={premiumGrant?.expiresAt ?? null}
             potionAvailable={player.premiumPotionWeekKey !== weekKey()}
             onCollectPotion={handleCollectPremiumPotion}
+            dismissed={player.premiumCardDismissedWeekKey === weekKey()}
+            onDismiss={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: weekKey() }, user)}
+            onReopen={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: undefined }, user)}
           />
           {user && (
             <ProfessionalPanel

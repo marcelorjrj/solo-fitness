@@ -10,6 +10,10 @@ interface PremiumPanelProps {
   /** Poção semanal ainda disponível para coletar. */
   potionAvailable?: boolean;
   onCollectPotion?: () => void;
+  /** Card recolhido pelo usuário nesta semana (após coletar a poção). */
+  dismissed?: boolean;
+  onDismiss?: () => void;
+  onReopen?: () => void;
 }
 
 export const PREMIUM_BENEFITS = [
@@ -31,7 +35,18 @@ export function PremiumPanel({
   expiresAt = null,
   potionAvailable = false,
   onCollectPotion,
+  dismissed = false,
+  onDismiss,
+  onReopen,
 }: PremiumPanelProps) {
+  if (isPremium && dismissed && !potionAvailable) {
+    return (
+      <TouchableOpacity style={styles.slimBar} onPress={onReopen}>
+        <Text style={styles.slimText}>⭐ Premium ativo • 🧪 Poção da semana coletada</Text>
+        <Text style={styles.slimHint}>▼ abrir</Text>
+      </TouchableOpacity>
+    );
+  }
   return (
     <View style={styles.card}>
       <Text style={styles.title}>⭐ SOLO FITNESS PREMIUM</Text>
@@ -56,9 +71,16 @@ export function PremiumPanel({
                 <Text style={styles.collectBtnText}>🧪 Coletar poção da semana</Text>
               </TouchableOpacity>
             ) : (
-              <Text style={styles.muted}>
-                🧪 Poção desta semana já coletada. A próxima libera na segunda-feira.
-              </Text>
+              <>
+                <Text style={styles.muted}>
+                  🧪 Poção desta semana já coletada. A próxima libera na segunda-feira.
+                </Text>
+                {onDismiss && (
+                  <TouchableOpacity style={styles.dismissBtn} onPress={onDismiss}>
+                    <Text style={styles.dismissBtnText}>Entendi, fechar</Text>
+                  </TouchableOpacity>
+                )}
+              </>
             ))}
         </>
       ) : (
@@ -142,4 +164,9 @@ const styles = StyleSheet.create({
   },
   collectBtnText: { color: "#1C1005", fontSize: 15, fontWeight: "900" },
   muted: { color: "#94A3B8", fontSize: 12, lineHeight: 16 },
+  dismissBtn: { backgroundColor: "#292006", borderColor: "#F59E0B", borderWidth: 1, paddingVertical: 11, borderRadius: 8, alignItems: "center", marginTop: 4 },
+  dismissBtnText: { color: "#FDE68A", fontSize: 14, fontWeight: "900" },
+  slimBar: { backgroundColor: "#1C1405", borderColor: "#F59E0B", borderWidth: 1, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 13, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6 },
+  slimText: { color: "#FDE68A", fontSize: 13, fontWeight: "800", flexShrink: 1 },
+  slimHint: { color: "#FBBF24", fontSize: 12, fontWeight: "900" },
 });
