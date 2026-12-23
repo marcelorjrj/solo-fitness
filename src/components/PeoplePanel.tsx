@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { deleteUser, updateProfile } from "firebase/auth";
 import { deleteDoc, doc } from "firebase/firestore";
 import { auth, db } from "../firebaseConfig";
@@ -63,6 +63,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [myName, setMyName] = useState(displayName);
   const [myPhoto, setMyPhoto] = useState("");
   const [chatWith, setChatWith] = useState<PublicProfile | null>(null);
+  const chatScrollRef = useRef<any>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -517,13 +518,21 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
       </View>
 
       {chatWith && (
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>CONVERSA COM {chatWith.displayName.toUpperCase()}</Text>
-            <TouchableOpacity onPress={() => void refreshMessages(chatWith)}>
-              <Text style={styles.link}>Atualizar</Text>
-            </TouchableOpacity>
-          </View>
+        <Modal visible transparent animationType="slide" onRequestClose={() => setChatWith(null)}>
+          <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+            <View style={styles.chatSheet}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.cardTitle, styles.chatTitle]} numberOfLines={1}>💬 {chatWith.displayName}</Text>
+                <TouchableOpacity style={styles.closeChatBtn} onPress={() => setChatWith(null)}>
+                  <Text style={styles.closeChatText}>✕ Fechar</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView
+                ref={chatScrollRef}
+                style={styles.chatMessages}
+                contentContainerStyle={styles.chatMessagesContent}
+                onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: false })}
+              >
           {messages.length ? (
             messages.map((message) => (
               <View key={message.id} style={[styles.bubble, message.senderUid === uid ? styles.bubbleMine : styles.bubbleTheirs]}>
@@ -534,6 +543,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           ) : (
             <Text style={styles.muted}>Nenhuma mensagem ainda. Manda a primeira.</Text>
           )}
+              </ScrollView>
           <View style={styles.row}>
             <TextInput
               style={[styles.input, styles.messageInput]}
@@ -547,7 +557,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
               <Text style={styles.primaryText}>Enviar</Text>
             </TouchableOpacity>
           </View>
-        </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
       )}
 
       {reporting && (
@@ -777,4 +789,11 @@ const styles = StyleSheet.create({
   dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
   dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
   reportPhoto: { width: 160, height: 160, borderRadius: 10, marginTop: 6 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(2, 6, 17, 0.78)", justifyContent: "flex-end", padding: 10 },
+  chatSheet: { backgroundColor: "#0F172A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 14, padding: 13, gap: 9, maxHeight: "92%", width: "100%", maxWidth: 560, alignSelf: "center" },
+  chatTitle: { flex: 1, minWidth: 0 },
+  closeChatBtn: { backgroundColor: "#164E63", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8 },
+  closeChatText: { color: "#ECFEFF", fontSize: 13, fontWeight: "900" },
+  chatMessages: { flexGrow: 0 },
+  chatMessagesContent: { gap: 7, paddingVertical: 2 },
 });

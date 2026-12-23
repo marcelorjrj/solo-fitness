@@ -149,10 +149,6 @@ export function ProfessionalPanel({
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>💼 SOU PROFESSOR OU ACADEMIA</Text>
-      <Text style={styles.body}>
-        Professor confirma o CREF; academia confirma o CNPJ. O documento fica privado, só o
-        master vê. Depois de aprovado, aparece o selo de verificado.
-      </Text>
       {statusLine && <Text style={styles.status}>{statusLine}</Text>}
 
       {canOpenWorkspace && (
