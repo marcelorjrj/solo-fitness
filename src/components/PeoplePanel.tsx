@@ -38,6 +38,13 @@ import {
   updatePublicProfile,
 } from "../services/community";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import {
+  grantPremium,
+  isPremiumActive,
+  loadAllPremiumGrants,
+  PremiumGrant,
+  revokePremium,
+} from "../services/premium";
 
 interface Props {
   uid: string;
@@ -73,6 +80,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [banReason, setBanReason] = useState("");
   const [inviteInput, setInviteInput] = useState("");
   const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [premiumGrants, setPremiumGrants] = useState<PremiumGrant[]>([]);
+  // Confirmação em dois toques: guarda `${uid}:${ação}` aguardando o 2º toque.
+  const [confirmPremium, setConfirmPremium] = useState<string | null>(null);
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -97,6 +107,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
       if (master) {
         setReports(await loadReports().catch(() => [] as UserReport[]));
         setBans(await loadAllBans().catch(() => [] as UserBan[]));
+        setPremiumGrants(await loadAllPremiumGrants().catch(() => [] as PremiumGrant[]));
       }
       const me = people.find((person) => person.uid === uid);
       if (me) {
@@ -333,6 +344,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                     {master && isBanActive(bans.find((entry) => entry.uid === person.uid) ?? null)
                       ? ` • 🚫 Banido${bans.find((entry) => entry.uid === person.uid)?.bannedUntil ? ` até ${new Date(bans.find((entry) => entry.uid === person.uid)!.bannedUntil!).toLocaleString()}` : " (definitivo)"}`
                       : ""}
+                    {master && isPremiumActive(premiumGrants.find((entry) => entry.uid === person.uid))
+                      ? ` • ⭐ Premium${premiumGrants.find((entry) => entry.uid === person.uid)?.expiresAt ? ` até ${new Date(premiumGrants.find((entry) => entry.uid === person.uid)!.expiresAt!).toLocaleDateString()}` : " (sem prazo)"}`
+                      : ""}
                   </Text>
                 </View>
                 <View style={styles.actions}>
@@ -413,6 +427,71 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       >
                         <Text style={styles.ghostText}>Banir</Text>
                       </TouchableOpacity>
+                    );
+                  })()}
+                  {master && (() => {
+                    const grant = premiumGrants.find((entry) => entry.uid === person.uid);
+                    const active = isPremiumActive(grant);
+                    const confirmKey = (action: string) => `${person.uid}:${action}`;
+                    const twoTaps = (action: string, doIt: () => Promise<void>, success: string) => {
+                      if (confirmPremium !== confirmKey(action)) {
+                        setConfirmPremium(confirmKey(action));
+                        setNotice("Toque de novo no mesmo botão para confirmar.");
+                        return;
+                      }
+                      setConfirmPremium(null);
+                      void run(doIt, success);
+                    };
+                    return (
+                      <>
+                        <TouchableOpacity
+                          style={styles.smallButton}
+                          disabled={saving}
+                          onPress={() =>
+                            twoTaps(
+                              "premium30",
+                              () => grantPremium(person.uid, 30, uid),
+                              `⭐ Premium de 30 dias concedido para ${person.displayName}.`
+                            )
+                          }
+                        >
+                          <Text style={styles.smallButtonText}>
+                            {confirmPremium === confirmKey("premium30") ? "Confirmar Premium 30 dias?" : "⭐ Dar Premium 30 dias"}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.smallButton}
+                          disabled={saving}
+                          onPress={() =>
+                            twoTaps(
+                              "premium365",
+                              () => grantPremium(person.uid, 365, uid),
+                              `⭐ Premium de 1 ano concedido para ${person.displayName}.`
+                            )
+                          }
+                        >
+                          <Text style={styles.smallButtonText}>
+                            {confirmPremium === confirmKey("premium365") ? "Confirmar Premium 1 ano?" : "⭐ Dar Premium 1 ano"}
+                          </Text>
+                        </TouchableOpacity>
+                        {active && (
+                          <TouchableOpacity
+                            style={styles.ghostButton}
+                            disabled={saving}
+                            onPress={() =>
+                              twoTaps(
+                                "premiumRemove",
+                                () => revokePremium(person.uid),
+                                `Premium removido de ${person.displayName}.`
+                              )
+                            }
+                          >
+                            <Text style={styles.ghostText}>
+                              {confirmPremium === confirmKey("premiumRemove") ? "Confirmar remoção?" : "Remover Premium"}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
                     );
                   })()}
                   <TouchableOpacity

@@ -11,6 +11,8 @@ export interface ShopItem {
   /** Cor/valor aplicado (aura, cabelo, skin, moldura, título). */
   valor?: string;
   raridade: "comum" | "raro" | "epico" | "lendario";
+  /** Só quem é Premium pode comprar (com moedas). */
+  premiumOnly?: boolean;
 }
 
 export const SHOP_ITEMS: ShopItem[] = [
@@ -43,9 +45,19 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: "pocao-xp", kind: "consumivel", nome: "Poção de XP em Dobro", descricao: "XP em dobro nas missões por 24 horas.", preco: 700, raridade: "raro" },
   { id: "congelar-ofensiva", kind: "consumivel", nome: "Congelar Ofensiva", descricao: "Protege sua ofensiva se faltar 1 dia.", preco: 500, raridade: "comum" },
   { id: "trocar-missao", kind: "consumivel", nome: "Trocar Missão", descricao: "Troca uma missão do dia por outra.", preco: 300, raridade: "comum" },
+  // Exclusivos Premium (compráveis com moedas só por quem é Premium)
+  { id: "aura-premium-dourada", kind: "aura", nome: "Aura Premium Dourada", descricao: "⭐ Exclusiva Premium: aura dourada brilhante ao redor do caçador.", preco: 1500, valor: "premium_dourada", raridade: "lendario", premiumOnly: true },
+  { id: "moldura-premium", kind: "moldura", nome: "Moldura Premium", descricao: "⭐ Exclusiva Premium: moldura dourada no cartão do caçador.", preco: 1000, valor: "#F59E0B", raridade: "epico", premiumOnly: true },
+  { id: "titulo-premium", kind: "titulo", nome: "Caçador Premium", descricao: "⭐ Exclusivo Premium: título exibido no seu perfil.", preco: 1000, valor: "Caçador Premium", raridade: "epico", premiumOnly: true },
 ];
 
-export function buyShopItem(state: PlayerRPGState, item: ShopItem): { nextState: PlayerRPGState; erro?: string } {
+export function buyShopItem(
+  state: PlayerRPGState,
+  item: ShopItem,
+  isPremium = false
+): { nextState: PlayerRPGState; erro?: string } {
+  if (item.premiumOnly && !isPremium)
+    return { nextState: state, erro: "⭐ Esse item é exclusivo para quem é Premium." };
   if ((state.moedas ?? 0) < item.preco) return { nextState: state, erro: "Moedas insuficientes." };
   const owned = state.ownedCosmetics ?? [];
   if (item.kind !== "consumivel" && owned.includes(item.id)) return { nextState: state, erro: "Você já tem esse item." };

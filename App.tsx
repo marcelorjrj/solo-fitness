@@ -21,6 +21,32 @@ import {
 import { auth, googleProvider } from './src/firebaseConfig';
 import { SoloRpgScreen } from './src/screens/SoloRpgScreen';
 
+function traduzirErroAuth(error: unknown): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found')
+  )
+    return 'E-mail ou senha errados. Confira e tente de novo.';
+  if (code.includes('email-already-in-use'))
+    return 'Esse e-mail já tem conta. Toque em Fazer login.';
+  if (code.includes('weak-password'))
+    return 'Senha muito curta: use pelo menos 6 caracteres.';
+  if (code.includes('invalid-email'))
+    return 'Esse e-mail parece errado. Confira a digitação.';
+  if (code.includes('network'))
+    return 'Sem internet. Confira a conexão e tente de novo.';
+  if (code.includes('popup-closed') || code.includes('cancelled-popup'))
+    return 'Login com Google cancelado.';
+  if (code.includes('too-many-requests'))
+    return 'Muitas tentativas. Espere um pouco e tente de novo.';
+  return 'Algo deu errado. Tente de novo.';
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authReady, setAuthReady] = useState(false);
@@ -31,6 +57,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [systemMsg, setSystemMsg] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -52,13 +79,12 @@ export default function App() {
     try {
       if (isRegister) {
         await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-        setSystemMsg('Cadastro criado! Sua ficha do Sistema foi iniciada.');
+        setSystemMsg('Conta criada! Bem-vindo ao Solo Fitness.');
       } else {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
       }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Falha na autenticação por e-mail.';
-      setSystemMsg(msg);
+      setSystemMsg(traduzirErroAuth(e));
     } finally {
       setSubmitting(false);
     }
@@ -76,8 +102,7 @@ export default function App() {
       await sendPasswordResetEmail(auth, trimmedEmail);
       setSystemMsg('Enviamos um link para redefinir sua senha. Confira seu e-mail (e o spam).');
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Não foi possível enviar o e-mail de redefinição.';
-      setSystemMsg(msg);
+      setSystemMsg(traduzirErroAuth(e));
     } finally {
       setSubmitting(false);
     }
@@ -90,11 +115,10 @@ export default function App() {
       if (Platform.OS === 'web') {
         await signInWithPopup(auth, googleProvider);
       } else {
-        setSystemMsg('No Expo nativo, configure expo-auth-session para login Google.');
+        setSystemMsg('Entrar com Google só funciona na versão web por enquanto. Use e-mail e senha.');
       }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Falha ao entrar com Google.';
-      setSystemMsg(msg);
+      setSystemMsg(traduzirErroAuth(e));
     } finally {
       setSubmitting(false);
     }
@@ -104,7 +128,7 @@ export default function App() {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.centerBox}>
-          <Text style={styles.systemAlert}>[ CONECTANDO AO SISTEMA... ]</Text>
+          <Text style={styles.systemAlert}>Carregando…</Text>
         </View>
       </SafeAreaView>
     );
@@ -120,75 +144,88 @@ export default function App() {
       <ScrollView contentContainerStyle={styles.scroll}>
         {systemMsg && (
           <TouchableOpacity style={styles.toastBox} onPress={() => setSystemMsg(null)}>
-            <Text style={styles.toastText}>[SISTEMA] {systemMsg}</Text>
+            <Text style={styles.toastText}>{systemMsg}</Text>
           </TouchableOpacity>
         )}
 
         <View style={styles.systemBox}>
-          <Text style={styles.systemAlert}>[ AUTENTICAÇÃO DO JOGADOR ]</Text>
+          <Text style={styles.title}>SOLO FITNESS</Text>
           <Text style={styles.subtitleText}>
-            Entre ou cadastre-se para salvar treino, dieta, XP, itens e ranking na sua conta.
+            Entre para treinar, ganhar XP e subir de nível.
           </Text>
-
-            <View style={styles.formGap}>
-              <TextInput
-                style={styles.input}
-                placeholder="seu@email.com"
-                placeholderTextColor="#64748B"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                value={email}
-                onChangeText={setEmail}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Senha (mín. 6 caracteres)"
-                placeholderTextColor="#64748B"
-                secureTextEntry
-                value={password}
-                onChangeText={setPassword}
-              />
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={handleEmailAuth}
-                disabled={submitting}
-              >
-                <Text style={styles.primaryBtnText}>
-                  {submitting
-                    ? 'AGUARDE...'
-                    : isRegister
-                      ? 'CRIAR CADASTRO'
-                      : 'ENTRAR'}
-                </Text>
-              </TouchableOpacity>
-              {!isRegister && (
-                <TouchableOpacity onPress={handleForgotPassword} disabled={submitting}>
-                  <Text style={styles.linkText}>Esqueci minha senha</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                onPress={() => {
-                  setSystemMsg(null);
-                  setIsRegister((prev) => !prev);
-                }}
-              >
-                <Text style={styles.linkText}>
-                  {isRegister
-                    ? 'Já tem conta? Fazer login'
-                    : 'Não tem conta? Cadastrar agora'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-          <View style={styles.divider} />
 
           <TouchableOpacity
             style={styles.googleBtn}
             onPress={handleGoogleLogin}
             disabled={submitting}
           >
-            <Text style={styles.googleBtnText}>CONTINUAR COM GOOGLE</Text>
+            <Text style={styles.googleBtnText}>Entrar com Google</Text>
           </TouchableOpacity>
+
+          <View style={styles.dividerRow}>
+            <View style={styles.divider} />
+            <Text style={styles.dividerText}>ou com e-mail e senha</Text>
+            <View style={styles.divider} />
+          </View>
+
+          <View style={styles.formGap}>
+            <Text style={styles.fieldLabel}>Seu e-mail</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="seu@email.com"
+              placeholderTextColor="#64748B"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              value={email}
+              onChangeText={setEmail}
+            />
+            <Text style={styles.fieldLabel}>Sua senha</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Senha (pelo menos 6 caracteres)"
+              placeholderTextColor="#64748B"
+              secureTextEntry={!showPassword}
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
+              value={password}
+              onChangeText={setPassword}
+            />
+            <TouchableOpacity onPress={() => setShowPassword((value) => !value)}>
+              <Text style={styles.linkText}>
+                {showPassword ? '🙈 Ocultar senha' : '👁 Mostrar senha'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={handleEmailAuth}
+              disabled={submitting}
+            >
+              <Text style={styles.primaryBtnText}>
+                {submitting
+                  ? 'Aguarde…'
+                  : isRegister
+                    ? 'Criar minha conta'
+                    : 'Entrar'}
+              </Text>
+            </TouchableOpacity>
+            {!isRegister && (
+              <TouchableOpacity onPress={handleForgotPassword} disabled={submitting}>
+                <Text style={styles.linkText}>Esqueci minha senha</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={() => {
+                setSystemMsg(null);
+                setIsRegister((prev) => !prev);
+              }}
+            >
+              <Text style={styles.linkText}>
+                {isRegister
+                  ? 'Já tem conta? Fazer login'
+                  : 'Não tem conta? Cadastrar agora'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -212,7 +249,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     padding: 10,
   },
-  toastText: { color: '#00E5FF', fontSize: 12, fontWeight: 'bold', textAlign: 'center' },
+  toastText: { color: '#00E5FF', fontSize: 14, fontWeight: 'bold', textAlign: 'center', lineHeight: 19 },
   systemBox: {
     backgroundColor: 'rgba(10, 25, 47, 0.92)',
     borderWidth: 1.5,
@@ -232,7 +269,22 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     textAlign: 'center',
   },
-  subtitleText: { color: '#94A3B8', fontSize: 13, marginBottom: 14, lineHeight: 18 },
+  title: {
+    color: '#00E5FF',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 1,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  subtitleText: {
+    color: '#CBD5E1',
+    fontSize: 15,
+    marginBottom: 16,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  fieldLabel: { color: '#E2E8F0', fontSize: 14, fontWeight: '700', marginTop: 4 },
   formGap: { gap: 10 },
   input: {
     backgroundColor: '#0F172A',
@@ -240,31 +292,33 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0, 229, 255, 0.35)',
     borderRadius: 6,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 13,
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 16,
   },
   primaryBtn: {
     backgroundColor: '#00E5FF',
-    paddingVertical: 12,
+    paddingVertical: 15,
     borderRadius: 6,
     alignItems: 'center',
     marginTop: 4,
   },
-  primaryBtnText: { color: '#050B14', fontWeight: '900', fontSize: 13, letterSpacing: 1 },
-  linkText: { color: '#38BDF8', fontSize: 12, textAlign: 'center', marginTop: 6 },
+  primaryBtnText: { color: '#050B14', fontWeight: '900', fontSize: 16 },
+  linkText: { color: '#38BDF8', fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: 6, paddingVertical: 6 },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 16 },
   divider: {
+    flex: 1,
     height: 1,
     backgroundColor: 'rgba(0, 229, 255, 0.2)',
-    marginVertical: 14,
   },
+  dividerText: { color: '#94A3B8', fontSize: 13 },
   googleBtn: {
     borderWidth: 1,
     borderColor: '#00E5FF',
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
-    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 15,
     borderRadius: 6,
     alignItems: 'center',
   },
-  googleBtnText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13, letterSpacing: 0.8 },
+  googleBtnText: { color: '#111827', fontWeight: '900', fontSize: 16 },
 });

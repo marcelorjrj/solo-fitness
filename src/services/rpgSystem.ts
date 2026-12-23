@@ -66,6 +66,12 @@ export interface PlayerRPGState {
   xpPotionUntil?: number;
   streakFreezes?: number;
   missionRerolls?: number;
+  /** Premium: semana (segunda-feira, "AAAA-MM-DD") da última poção semanal coletada. */
+  premiumPotionWeekKey?: string;
+  /** Premium: dia ("AAAA-MM-DD") em que usou a troca de missão grátis. */
+  premiumRerollDateKey?: string;
+  /** Pessoa já viu/dispensou o card que explica a localização. */
+  locationPromptDismissed?: boolean;
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];

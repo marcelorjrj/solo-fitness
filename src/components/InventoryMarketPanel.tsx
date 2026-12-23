@@ -12,10 +12,11 @@ import {
 
 interface InventoryMarketPanelProps {
   player: PlayerRPGState;
+  isPremium?: boolean;
   onUpdatePlayer: (nextState: PlayerRPGState, aviso?: string) => void;
 }
 
-export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarketPanelProps) {
+export function InventoryMarketPanel({ player, isPremium = false, onUpdatePlayer }: InventoryMarketPanelProps) {
   function isEquipped(itemId: string, slot: EquipmentSlot): boolean {
     return player.equipados[slot]?.id === itemId;
   }
@@ -68,6 +69,7 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
             const equipped = owned && isCosmeticEquipped(player, item);
             const rarity = getRarityMeta(item.raridade);
             const canAfford = (player.moedas ?? 0) >= item.preco;
+            const lockedPremium = !!item.premiumOnly && !isPremium && !owned;
             return (
               <View key={item.id} style={[styles.itemCard, { borderColor: rarity.color }]}>
                 {(item.raridade === "epico" || item.raridade === "lendario") && (
@@ -79,19 +81,25 @@ export function InventoryMarketPanel({ player, onUpdatePlayer }: InventoryMarket
                 </View>
                 <Text style={styles.sellValueText}>{item.descricao}</Text>
                 <TouchableOpacity
-                  style={[styles.equipBtn, (!canAfford && !owned) && styles.disabledBtn, equipped && styles.unequipBtn]}
-                  disabled={equipped || (!canAfford && !owned)}
+                  style={[styles.equipBtn, ((lockedPremium || !canAfford) && !owned) && styles.disabledBtn, equipped && styles.unequipBtn]}
+                  disabled={equipped || lockedPremium || (!canAfford && !owned)}
                   onPress={() => {
                     if (owned) {
                       onUpdatePlayer(equipShopItem(player, item), `${item.nome} equipado!`);
                     } else {
-                      const result = buyShopItem(player, item);
+                      const result = buyShopItem(player, item, isPremium);
                       onUpdatePlayer(result.nextState, result.erro ?? `${item.nome} comprado por ${item.preco} moedas!`);
                     }
                   }}
                 >
                   <Text style={styles.btnText}>
-                    {equipped ? "Equipado ✓" : owned ? "Equipar" : `Comprar • ${item.preco} moedas`}
+                    {lockedPremium
+                      ? "🔒 Premium"
+                      : equipped
+                        ? "Equipado ✓"
+                        : owned
+                          ? "Equipar"
+                          : `Comprar • ${item.preco} moedas`}
                   </Text>
                 </TouchableOpacity>
               </View>

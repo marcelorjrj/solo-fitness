@@ -1,0 +1,145 @@
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+
+interface PremiumPanelProps {
+  isPremium: boolean;
+  /** Master é Premium sempre, sem prazo. */
+  isMaster?: boolean;
+  /** Vencimento do Premium concedido (null = permanente). */
+  expiresAt?: number | null;
+  /** Poção semanal ainda disponível para coletar. */
+  potionAvailable?: boolean;
+  onCollectPotion?: () => void;
+}
+
+export const PREMIUM_BENEFITS = [
+  "🏋️ Treino Livre: monte seu treino com o catálogo de exercícios",
+  "🧪 Poção de XP em dobro toda semana (24 horas)",
+  "🔄 Trocar 1 missão por dia de graça",
+  "⭐ Cosméticos exclusivos na loja: aura, moldura e título Premium",
+  "📣 Cartão de compartilhamento com selo ⭐ PREMIUM",
+];
+
+/**
+ * Card de planos Grátis x Premium. Sem gateway ainda: o botão de assinar
+ * explica que a assinatura abre em breve e, por enquanto, o master ativa.
+ * Quem já é Premium vê o estado e coleta a poção da semana aqui.
+ */
+export function PremiumPanel({
+  isPremium,
+  isMaster = false,
+  expiresAt = null,
+  potionAvailable = false,
+  onCollectPotion,
+}: PremiumPanelProps) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>⭐ SOLO FITNESS PREMIUM</Text>
+
+      {isPremium ? (
+        <>
+          <Text style={styles.activeText}>
+            {isMaster
+              ? "Você é o master: Premium ativo sempre, sem pagar."
+              : expiresAt
+                ? `Seu Premium está ativo até ${new Date(expiresAt).toLocaleDateString()}.`
+                : "Seu Premium está ativo (sem prazo)."}
+          </Text>
+          {PREMIUM_BENEFITS.map((benefit) => (
+            <Text key={benefit} style={styles.benefit}>
+              {benefit}
+            </Text>
+          ))}
+          {onCollectPotion &&
+            (potionAvailable ? (
+              <TouchableOpacity style={styles.collectBtn} onPress={onCollectPotion}>
+                <Text style={styles.collectBtnText}>🧪 Coletar poção da semana</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.muted}>
+                🧪 Poção desta semana já coletada. A próxima libera na segunda-feira.
+              </Text>
+            ))}
+        </>
+      ) : (
+        <>
+          <View style={styles.plansRow}>
+            <View style={styles.planBox}>
+              <Text style={styles.planName}>Grátis</Text>
+              <Text style={styles.planPrice}>R$ 0</Text>
+              <Text style={styles.planHint}>
+                Missões do dia, corrida, guilda (academia), ranking e duelos.
+              </Text>
+            </View>
+            <View style={[styles.planBox, styles.planBoxPremium]}>
+              <Text style={[styles.planName, styles.premiumText]}>⭐ Premium</Text>
+              <Text style={styles.planPrice}>R$ 9,90/mês</Text>
+              <Text style={styles.planHint}>ou R$ 79,90/ano</Text>
+            </View>
+          </View>
+          <Text style={styles.benefitsTitle}>No Premium você ganha:</Text>
+          {PREMIUM_BENEFITS.map((benefit) => (
+            <Text key={benefit} style={styles.benefit}>
+              {benefit}
+            </Text>
+          ))}
+          <TouchableOpacity style={[styles.subscribeBtn, styles.disabledBtn]} disabled>
+            <Text style={styles.subscribeBtnText}>Assinar Premium</Text>
+          </TouchableOpacity>
+          <Text style={styles.muted}>
+            Assinatura abre em breve — por enquanto, ativação pelo master.
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: "#1C1405",
+    borderColor: "#F59E0B",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 13,
+    gap: 7,
+  },
+  title: { color: "#FBBF24", fontSize: 15, fontWeight: "900", letterSpacing: 0.5 },
+  activeText: { color: "#FDE68A", fontSize: 14, fontWeight: "700", lineHeight: 19 },
+  plansRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  planBox: {
+    flexGrow: 1,
+    flexBasis: 140,
+    backgroundColor: "#0F172A",
+    borderColor: "#334155",
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    gap: 3,
+  },
+  planBoxPremium: { borderColor: "#F59E0B" },
+  planName: { color: "#E2E8F0", fontSize: 14, fontWeight: "900" },
+  premiumText: { color: "#FBBF24" },
+  planPrice: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
+  planHint: { color: "#94A3B8", fontSize: 12, lineHeight: 16 },
+  benefitsTitle: { color: "#FDE68A", fontSize: 13, fontWeight: "800", marginTop: 2 },
+  benefit: { color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
+  subscribeBtn: {
+    backgroundColor: "#F59E0B",
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  subscribeBtnText: { color: "#1C1005", fontSize: 15, fontWeight: "900" },
+  disabledBtn: { opacity: 0.55 },
+  collectBtn: {
+    backgroundColor: "#F59E0B",
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  collectBtnText: { color: "#1C1005", fontSize: 15, fontWeight: "900" },
+  muted: { color: "#94A3B8", fontSize: 12, lineHeight: 16 },
+});

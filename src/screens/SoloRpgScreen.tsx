@@ -5,7 +5,7 @@ import { auth } from "../firebaseConfig";
 import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getTotalXp, grantXpCoins, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
 import { loadAndSyncPlayerState, readCachedPlayerState, savePlayerState } from "../services/playerPersistence";
 import { syncRegionalRankingEntry } from "../services/regionalRanking";
-import { detectCurrentRegion } from "../services/geolocation";
+import { detectCurrentRegion, hasLocationPermission } from "../services/geolocation";
 import { QuestsPanel } from "../components/QuestsPanel";
 import { PlayerAvatar } from "../components/PlayerAvatar";
 import { InventoryMarketPanel } from "../components/InventoryMarketPanel";
@@ -16,6 +16,8 @@ import { GuildPanel } from "../components/GuildPanel";
 import { PeoplePanel } from "../components/PeoplePanel";
 import { DuelPanel } from "../components/DuelPanel";
 import { InstallAppButton } from "../components/InstallAppButton";
+import { PremiumPanel } from "../components/PremiumPanel";
+import { isPremiumActive, PremiumGrant, subscribePremiumGrant } from "../services/premium";
 import { ensurePublicProfile, ensureSeedGuilds, isBanActive, isMasterEmail, loadBan, UserBan } from "../services/community";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
@@ -69,6 +71,8 @@ export function SoloRpgScreen() {
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [remindersOn, setRemindersOn] = useState(false);
   const [ban, setBan] = useState<UserBan | null>(null);
+  const [premiumGrant, setPremiumGrant] = useState<PremiumGrant | null>(null);
+  const [locationGranted, setLocationGranted] = useState<boolean | null>(null);
   const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
@@ -153,6 +157,9 @@ export function SoloRpgScreen() {
     } finally { setSavingState(false); }
   }, []);
 
+  const isMaster = isMasterEmail(user?.email);
+  const isPremium = isMaster || isPremiumActive(premiumGrant);
+
   const buildMoment = useCallback((
     currentUser: User | null,
     state: PlayerRPGState,
@@ -163,7 +170,8 @@ export function SoloRpgScreen() {
     rankTitle: resolveHunterRankTitle(state.nivel),
     nivel: state.nivel,
     regiao: state.regiao,
-  }), []);
+    premium: isPremium,
+  }), [isPremium]);
 
   const dropMoment = useCallback((currentUser: User | null, state: PlayerRPGState, item: RPGItem, source: string) => {
     const rarity = getRarityMeta(item.raridade);
@@ -245,9 +253,11 @@ export function SoloRpgScreen() {
         setPlayer(loaded.state); setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
         void syncRegionalRankingEntry(currentUser.uid, loaded.state, currentUser.displayName || currentUser.email || undefined);
-        // Região vem da geolocalização (não é selecionável): detecta onde a
-        // pessoa está e atualiza ficha, perfil público e ranking se mudou.
-        void detectCurrentRegion().then(async (detected) => {
+        // Região vem da geolocalização (não é selecionável). Só detecta
+        // direto se a pessoa já autorizou; senão, o Início explica antes
+        // de pedir (card "Usar minha localização").
+        void hasLocationPermission().then(setLocationGranted);
+        void detectCurrentRegion({ requestPermission: false }).then(async (detected) => {
           if (!detected || detected.regiao === playerRef.current.regiao) return;
           const nextState = { ...playerRef.current, regiao: detected.regiao };
           await persistLocallyAndToCloud(nextState, currentUser, `Região detectada: ${detected.regiao}. Seu ranking agora é o daí.`);
@@ -284,6 +294,11 @@ export function SoloRpgScreen() {
     });
     return unsub;
   }, [syncPrescriptions]);
+
+  useEffect(() => {
+    if (!user) { setPremiumGrant(null); return; }
+    return subscribePremiumGrant(user.uid, setPremiumGrant);
+  }, [user]);
 
   useEffect(() => {
     void remindersEnabled().then(setRemindersOn);
@@ -413,9 +428,32 @@ export function SoloRpgScreen() {
     return result;
   }, [persistLocallyAndToCloud, user, buildMoment]);
   const handleRegionDetected = async (novaRegiao: string) => { if (novaRegiao !== playerRef.current.regiao) await persistLocallyAndToCloud({ ...playerRef.current, regiao: novaRegiao }, user, `Região detectada: ${novaRegiao}.`); };
-  const handleManualSave = async () => {
-    try { await persistLocallyAndToCloud(playerRef.current, user, "Progresso enviado para o sistema."); }
-    catch (error) { setSystemBanner(getFirebaseErrorMessage(error)); }
+  const handleCollectPremiumPotion = () => {
+    const currentWeek = weekKey();
+    if (playerRef.current.premiumPotionWeekKey === currentWeek) {
+      setSystemBanner("🧪 Você já coletou a poção desta semana. A próxima libera na segunda-feira.");
+      return;
+    }
+    const until = Math.max(Date.now(), playerRef.current.xpPotionUntil ?? 0) + 24 * 3_600_000;
+    void persistLocallyAndToCloud(
+      { ...playerRef.current, premiumPotionWeekKey: currentWeek, xpPotionUntil: until },
+      user,
+      "🧪 Poção Premium coletada: XP em dobro por 24 horas!"
+    );
+  };
+  const handleUseLocation = async () => {
+    const detected = await detectCurrentRegion();
+    setLocationGranted(await hasLocationPermission());
+    if (detected) {
+      await handleRegionDetected(detected.regiao);
+      await persistLocallyAndToCloud(
+        { ...playerRef.current, locationPromptDismissed: true },
+        user,
+        `📍 Região detectada: ${detected.regiao}. Seu ranking agora é o daí.`
+      );
+    } else {
+      setSystemBanner("Não conseguimos usar sua localização. Você pode tentar depois na aba Pessoas → Ranking.");
+    }
   };
   const handleLogout = async () => {
     if (savingState) { setSystemBanner("Aguarde o salvamento terminar antes de sair."); return; }
@@ -451,7 +489,7 @@ export function SoloRpgScreen() {
   ];
   const trainModes: Array<{ key: TrainMode; label: string; hint: string }> = [
     { key: "missoes", label: "Missões", hint: "Desafios do dia e treino sugerido" },
-    { key: "livre", label: "Livre", hint: "Monte seu treino com o catálogo" },
+    { key: "livre", label: isPremium ? "Livre" : "Livre 🔒", hint: isPremium ? "Monte seu treino com o catálogo" : "⭐ Só para Premium" },
     { key: "corrida", label: "Corrida", hint: "Km, tempo e ritmo" },
   ];
   const openTrain = (mode: TrainMode) => { setTrainMode(mode); handleTabPress("treinar"); };
@@ -467,14 +505,11 @@ export function SoloRpgScreen() {
       <View style={styles.pageContent}>
         <View style={styles.topBar}>
           <View style={styles.playerInfo}>
-            <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text><Text style={styles.playerName}>{displayName}</Text>
+            <Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]{isPremium ? "  ⭐ PREMIUM" : ""}</Text><Text style={styles.playerName} numberOfLines={1}>{displayName}</Text>
             <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}{(player.streakDays ?? 0) > 0 ? ` • 🔥 ${player.streakDays} ${player.streakDays === 1 ? "dia" : "dias"}` : ""}</Text>
             <Text style={[styles.saveStatus, cloudStatus === "offline" && styles.saveStatusOffline]}>{cloudStatus === "saving" ? "● Salvando na nuvem..." : cloudStatus === "offline" ? "● Apenas local — tente sincronizar" : "● Progresso salvo"}</Text>
           </View>
-          <View style={styles.topActions}>
-            <TouchableOpacity style={[styles.saveBtn, savingState && styles.disabledBtn]} onPress={handleManualSave} disabled={savingState || !user}><Text style={styles.saveText}>{savingState ? "Salvando" : "Salvar"}</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}><Text style={styles.logoutText}>Sair</Text></TouchableOpacity>
-          </View>
+          <TouchableOpacity style={styles.logoutLink} onPress={handleLogout}><Text style={styles.logoutLinkText}>Sair</Text></TouchableOpacity>
         </View>
         {systemBanner && <TouchableOpacity style={styles.bannerBox} onPress={() => setSystemBanner(null)}><Text style={styles.bannerText}>[SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}</Text></TouchableOpacity>}
         {shareMoment && (
@@ -501,10 +536,10 @@ export function SoloRpgScreen() {
               <Text style={styles.cardTitle}>BEM-VINDO AO SOLO FITNESS • {onboardingStep + 1}/3</Text>
               <Text style={styles.statLine}>
                 {onboardingStep === 0
-                  ? "⚔️ Você é um caçador: treine, ganhe XP, suba de nível e de rank. Sua cidade entra no ranking automaticamente pela localização."
+                  ? "⚔️ Treine e ganhe XP. XP faz você subir de nível."
                   : onboardingStep === 1
-                    ? "🎯 Todo dia tem missões em Treinar. Conclua, mantenha a ofensiva 🔥 e compartilhe suas conquistas."
-                    : "🏰 Entre numa guilda (academia) para um professor montar suas séries e avaliar seus treinos. Pronto para a primeira missão?"}
+                    ? "🎯 Todo dia tem missões novas. Faça as missões e mantenha a ofensiva 🔥 (dias seguidos treinando)."
+                    : "🏰 Na guilda (academia), um professor pode montar seu treino. Vamos começar?"}
               </Text>
               <View style={styles.quickRow}>
                 {onboardingStep < 2 ? (
@@ -519,7 +554,7 @@ export function SoloRpgScreen() {
                       openTrain("missoes");
                     }}
                   >
-                    <Text style={styles.quickTitle}>Ir para a primeira missão</Text>
+                    <Text style={styles.quickTitle}>Começar a treinar</Text>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
@@ -531,8 +566,43 @@ export function SoloRpgScreen() {
               </View>
             </View>
           )}
+          <TouchableOpacity style={styles.bigTrainBtn} onPress={() => openTrain("missoes")}>
+            <Text style={styles.bigTrainText}>▶ TREINAR HOJE</Text>
+            <Text style={styles.bigTrainHint}>Missões do dia para ganhar XP</Text>
+          </TouchableOpacity>
+          {locationGranted === false && player.locationPromptDismissed !== true && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>📍 RANKING DA SUA CIDADE</Text>
+              <Text style={styles.statLine}>
+                Usamos sua localização só para te colocar no ranking da sua cidade. Nada mais.
+              </Text>
+              <View style={styles.quickRow}>
+                <TouchableOpacity style={styles.quickCard} onPress={() => void handleUseLocation()}>
+                  <Text style={styles.quickTitle}>Usar minha localização</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.quickCard}
+                  onPress={() =>
+                    void persistLocallyAndToCloud(
+                      { ...playerRef.current, locationPromptDismissed: true },
+                      user
+                    )
+                  }
+                >
+                  <Text style={styles.quickTitle}>Agora não</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          <PremiumPanel
+            isPremium={isPremium}
+            isMaster={isMaster}
+            expiresAt={premiumGrant?.expiresAt ?? null}
+            potionAvailable={player.premiumPotionWeekKey !== weekKey()}
+            onCollectPotion={handleCollectPremiumPotion}
+          />
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>🔥 OFENSIVA • {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "DIA" : "DIAS"}</Text>
+            <Text style={styles.cardTitle}>🔥 OFENSIVA (dias seguidos treinando) • {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "DIA" : "DIAS"}</Text>
             <Text style={styles.statLine}>
               Recorde: {player.bestStreak ?? 0} dias • XP da semana: {player.weeklyXpWeekKey === weekKey() ? player.weeklyXp ?? 0 : 0}
             </Text>
@@ -552,14 +622,14 @@ export function SoloRpgScreen() {
             )}
           </View>
           <View style={styles.quickRow}>
-            <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("missoes")}><Text style={styles.quickTitle}>Treinar hoje</Text><Text style={styles.quickHint}>Missões e desafios do dia</Text></TouchableOpacity>
             <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("corrida")}><Text style={styles.quickTitle}>Corrida</Text><Text style={styles.quickHint}>Registrar km e ritmo</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Professor</Text><Text style={styles.quickHint}>Séries prescritas e avaliações</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Guilda (academia)</Text><Text style={styles.quickHint}>Professor, séries e avaliações</Text></TouchableOpacity>
           </View>
           <InstallAppButton />
           {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
           <PlayerAvatar
             player={player}
+            isPremium={isPremium}
             onChangeAppearance={(aparencia) =>
               void persistLocallyAndToCloud({ ...playerRef.current, aparencia }, user, "Aparência atualizada!")
             }
@@ -598,13 +668,24 @@ export function SoloRpgScreen() {
           {trainMode === "missoes" && (
             <QuestsPanel
               player={player}
+              isPremium={isPremium}
               onUpdatePlayer={handleUpdatePlayer}
               onShareCompleted={(share) =>
                 setShareMoment(buildMoment(user, playerRef.current, { kind: "treino", ...share }))
               }
             />
           )}
-          {trainMode === "livre" && <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />}
+          {trainMode === "livre" &&
+            (isPremium ? (
+              <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />
+            ) : (
+              <View style={styles.sectionGap}>
+                <Text style={styles.statLine}>
+                  🔒 O Treino Livre é um benefício Premium: monte seu treino com o catálogo de exercícios.
+                </Text>
+                <PremiumPanel isPremium={false} />
+              </View>
+            ))}
           {trainMode === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
         </View>}
         {activeTab === "guilda" && user && (
@@ -618,7 +699,7 @@ export function SoloRpgScreen() {
             onViewInventory={() => setActiveTab("inventario")}
           />
         )}
-        {activeTab === "inventario" && <InventoryMarketPanel player={player} onUpdatePlayer={handleInventoryUpdate} />}
+        {activeTab === "inventario" && <InventoryMarketPanel player={player} isPremium={isPremium} onUpdatePlayer={handleInventoryUpdate} />}
         {activeTab === "pessoas" && user && (
           <View style={styles.sectionGap}>
             <View style={styles.segmentRow}>
@@ -650,5 +731,10 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 36 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 11 }, saveStatus: { color: "#34D399", fontSize: 10, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 11, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "#0B2A3A", borderColor: "#164E63", borderWidth: 1, borderRadius: 10, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 11, lineHeight: 15 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 9, textAlign: "center", lineHeight: 12 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 13 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 36 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "#0B2A3A", borderColor: "#164E63", borderWidth: 1, borderRadius: 10, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  logoutLink: { paddingHorizontal: 6, paddingVertical: 6 },
+  logoutLinkText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
+  bigTrainBtn: { backgroundColor: "#2563EB", borderColor: "#60A5FA", borderWidth: 1, borderRadius: 12, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3 },
+  bigTrainText: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", letterSpacing: 0.5 },
+  bigTrainHint: { color: "#BFDBFE", fontSize: 13, fontWeight: "700" },
 });

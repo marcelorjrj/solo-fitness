@@ -51,13 +51,33 @@ async function reverseGeocodeWeb(latitude: number, longitude: number): Promise<D
 }
 
 /**
+ * A permissão de localização já foi concedida? Consulta sem pedir nada
+ * (não abre o popup do sistema). Use para só detectar direto quando a
+ * pessoa já autorizou; senão, explique antes e peça pelo botão.
+ */
+export async function hasLocationPermission(): Promise<boolean> {
+  try {
+    const { status } = await Location.getForegroundPermissionsAsync();
+    return status === "granted";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Detecta a região atual ("UF - Cidade") por geolocalização.
  * Retorna null se a permissão for negada, estiver fora do Brasil ou falhar.
  * Nenhuma coordenada é persistida — só cidade/UF.
+ * Com `requestPermission: false`, só detecta se já estiver autorizado.
  */
-export async function detectCurrentRegion(): Promise<DetectedRegion | null> {
+export async function detectCurrentRegion(
+  options: { requestPermission?: boolean } = {}
+): Promise<DetectedRegion | null> {
   try {
-    const { status } = await Location.requestForegroundPermissionsAsync();
+    const { status } =
+      options.requestPermission === false
+        ? await Location.getForegroundPermissionsAsync()
+        : await Location.requestForegroundPermissionsAsync();
     if (status !== "granted") return null;
     const position = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,

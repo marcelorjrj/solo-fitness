@@ -16,6 +16,7 @@ import {
 
 interface QuestsPanelProps {
   player: PlayerRPGState;
+  isPremium?: boolean;
   onUpdatePlayer: (
     nextState: PlayerRPGState,
     feedback: {
@@ -42,7 +43,14 @@ function formatRemaining(deadline?: number): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: QuestsPanelProps) {
+const RESULTADO_OPCOES = [5, 10, 15, 20, 30, 50];
+
+function todayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShareCompleted }: QuestsPanelProps) {
   const [, setTick] = useState(0);
   const [missionMinimized, setMissionMinimized] = useState(false);
   const [confirmingQuestId, setConfirmingQuestId] = useState<string | null>(null);
@@ -217,9 +225,24 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
                 <Text style={styles.questDesc}>
                   {quest.categoria === "cardio" ? "Quantos minutos você fez?" : "Quantas repetições você fez no total?"}
                 </Text>
+                <View style={styles.chipsRow}>
+                  {RESULTADO_OPCOES.map((opcao) => {
+                    const valor = quest.categoria === "cardio" ? `${opcao} min` : `${opcao} repetições`;
+                    const ativo = resultado === valor;
+                    return (
+                      <TouchableOpacity
+                        key={opcao}
+                        style={[styles.chip, ativo && styles.chipActive]}
+                        onPress={() => setResultado(valor)}
+                      >
+                        <Text style={[styles.chipText, ativo && styles.chipTextActive]}>{opcao}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder={quest.categoria === "cardio" ? "Ex.: 20 min" : "Ex.: 48 repetições"}
+                  placeholder={quest.categoria === "cardio" ? "Outro número (ex.: 25 min)" : "Outro número (ex.: 48 repetições)"}
                   placeholderTextColor="#64748B"
                   value={resultado}
                   onChangeText={setResultado}
@@ -240,27 +263,38 @@ export function QuestsPanel({ player, onUpdatePlayer, onShareCompleted }: Quests
                 <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
                   <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
                 </TouchableOpacity>
-                {(player.missionRerolls ?? 0) > 0 && (
-                  <TouchableOpacity
-                    onPress={() => {
-                      const replacement = generateDailyQuests(player.nivel).find(
-                        (candidate) => !player.desafiosDiarios.some((entry) => entry.id === candidate.id)
-                      ) ?? generateDailyQuests(player.nivel)[0];
-                      onUpdatePlayer(
-                        {
-                          ...player,
-                          missionRerolls: (player.missionRerolls ?? 1) - 1,
-                          desafiosDiarios: player.desafiosDiarios.map((entry) =>
-                            entry.id === quest.id ? { ...replacement, id: `${replacement.id}-troca-${Date.now()}` } : entry
-                          ),
-                        },
-                        { droppedItem: null, leveledUp: false, aviso: `🔄 Missão trocada por: ${replacement.titulo}` }
-                      );
-                    }}
-                  >
-                    <Text style={styles.cancelText}>🔄 Trocar esta missão ({player.missionRerolls} restante{(player.missionRerolls ?? 0) > 1 ? "s" : ""})</Text>
-                  </TouchableOpacity>
-                )}
+                {(() => {
+                  const premiumGratisHoje =
+                    isPremium && player.premiumRerollDateKey !== todayKey();
+                  if (!premiumGratisHoje && (player.missionRerolls ?? 0) <= 0) return null;
+                  return (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const replacement = generateDailyQuests(player.nivel).find(
+                          (candidate) => !player.desafiosDiarios.some((entry) => entry.id === candidate.id)
+                        ) ?? generateDailyQuests(player.nivel)[0];
+                        onUpdatePlayer(
+                          {
+                            ...player,
+                            ...(premiumGratisHoje
+                              ? { premiumRerollDateKey: todayKey() }
+                              : { missionRerolls: (player.missionRerolls ?? 1) - 1 }),
+                            desafiosDiarios: player.desafiosDiarios.map((entry) =>
+                              entry.id === quest.id ? { ...replacement, id: `${replacement.id}-troca-${Date.now()}` } : entry
+                            ),
+                          },
+                          { droppedItem: null, leveledUp: false, aviso: `🔄 Missão trocada por: ${replacement.titulo}` }
+                        );
+                      }}
+                    >
+                      <Text style={styles.cancelText}>
+                        {premiumGratisHoje
+                          ? "🔄 Trocar missão (Premium grátis hoje)"
+                          : `🔄 Trocar esta missão (${player.missionRerolls} restante${(player.missionRerolls ?? 0) > 1 ? "s" : ""})`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })()}
               </>
             )}
           </View>
@@ -297,5 +331,19 @@ const styles = StyleSheet.create({
   confirmBox: { gap: 8, marginTop: 4 },
   input: { backgroundColor: "#0F172A", borderWidth: 1, borderColor: "#334155", borderRadius: 7, paddingHorizontal: 11, paddingVertical: 9, color: "#FFFFFF", fontSize: 14 },
   disabledBtn: { opacity: 0.45 },
-  cancelText: { color: "#94A3B8", fontSize: 12, fontWeight: "700", textAlign: "center" },
+  cancelText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textAlign: "center", paddingVertical: 4 },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    flexGrow: 1,
+    flexBasis: 52,
+    backgroundColor: "#0F172A",
+    borderColor: "#334155",
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  chipActive: { backgroundColor: "#2563EB", borderColor: "#60A5FA" },
+  chipText: { color: "#E2E8F0", fontSize: 16, fontWeight: "900" },
+  chipTextActive: { color: "#FFFFFF" },
 });

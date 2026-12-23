@@ -18,6 +18,8 @@ export interface ShareMoment {
   subtitle: string;
   stats: ShareStat[];
   accent?: string;
+  /** Selo ⭐ PREMIUM no cartão (benefício Premium). */
+  premium?: boolean;
 }
 
 export const APP_LINK = "https://marcelorjrj.github.io/solo-fitness/";
@@ -38,7 +40,7 @@ export function buildShareText(moment: ShareMoment): string {
     `⚔️ ${KIND_LABEL[moment.kind]} no Solo Fitness!`,
     `${moment.title} — ${moment.subtitle}`,
     stats,
-    `${moment.playerName} • ${moment.rankTitle} • Nível ${moment.nivel}${moment.regiao ? ` • ${moment.regiao}` : ""}`,
+    `${moment.premium ? "⭐ PREMIUM • " : ""}${moment.playerName} • ${moment.rankTitle} • Nível ${moment.nivel}${moment.regiao ? ` • ${moment.regiao}` : ""}`,
     `Treine, evolua e suba de rank: ${APP_LINK}`,
   ]
     .filter(Boolean)
@@ -136,6 +138,18 @@ async function renderShareImage(moment: ShareMoment): Promise<Blob | null> {
   ctx.fill();
   ctx.fillStyle = "#06101B";
   ctx.fillText(label, W / 2, 314);
+
+  // Selo Premium (canto superior direito, dentro da moldura)
+  if (moment.premium) {
+    ctx.font = "900 32px system-ui, sans-serif";
+    const premiumLabel = "⭐ PREMIUM";
+    const premiumW = ctx.measureText(premiumLabel).width + 56;
+    ctx.fillStyle = "#F59E0B";
+    roundRect(ctx, W - 72 - premiumW, 72, premiumW, 64, 32);
+    ctx.fill();
+    ctx.fillStyle = "#1C1005";
+    ctx.fillText(premiumLabel, W - 72 - premiumW / 2, 114);
+  }
 
   // Título
   ctx.fillStyle = "#F8FAFC";

@@ -12,6 +12,7 @@ import { HunterSprite } from "./HunterSprite";
 interface PlayerAvatarProps {
   player: PlayerRPGState;
   onChangeAppearance?: (nextAparencia: PlayerRPGState["aparencia"]) => void;
+  isPremium?: boolean;
 }
 
 const CORES_PELE = ["#F1C27D", "#E0AC69", "#C68642", "#8D5524", "#5C3818"];
@@ -24,6 +25,7 @@ const AURAS = [
   { id: "chama_azul", label: "Chama Azul", cor: "#2563EB" },
   { id: "veneno_verde", label: "Veneno Verde", cor: "#22C55E" },
   { id: "sakura_rosa", label: "Sakura Rosa", cor: "#EC4899" },
+  { id: "premium_dourada", label: "⭐ Premium Dourada", cor: "#F59E0B", premiumOnly: true },
 ];
 
 const RARITY_COLOR: Record<ItemRarity, string> = {
@@ -41,7 +43,7 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> =
   { slot: "acessorio", label: "Arma/Acessório", icon: "⚔️" },
 ];
 
-export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) {
+export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: PlayerAvatarProps) {
   const [customOpen, setCustomOpen] = useState(false);
   const breath = useRef(new Animated.Value(0)).current;
   const auraPulse = useRef(new Animated.Value(0)).current;
@@ -200,7 +202,12 @@ export function PlayerAvatar({ player, onChangeAppearance }: PlayerAvatarProps) 
 
           <Text style={styles.subLabel}>Aura</Text>
           <View style={styles.auraRow}>
-            {AURAS.map((aura) => {
+            {AURAS.filter(
+              (aura) =>
+                !("premiumOnly" in aura && aura.premiumOnly) ||
+                isPremium ||
+                player.aparencia.aura === aura.id
+            ).map((aura) => {
               const ativo = player.aparencia.aura === aura.id;
               return (
                 <TouchableOpacity

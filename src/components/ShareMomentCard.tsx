@@ -30,7 +30,9 @@ export function ShareMomentCard({ moment, onDismiss }: ShareMomentCardProps) {
 
   return (
     <View style={[styles.card, { borderColor: accent }]}>
-      <Text style={[styles.brand, { color: accent }]}>⚔ SOLO FITNESS</Text>
+      <Text style={[styles.brand, { color: accent }]}>
+        ⚔ SOLO FITNESS{moment.premium ? "  ⭐ PREMIUM" : ""}
+      </Text>
       <View style={[styles.badge, { backgroundColor: accent }]}>
         <Text style={styles.badgeText}>★ {shareKindLabel(moment.kind)} ★</Text>
       </View>

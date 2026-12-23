@@ -247,6 +247,13 @@ service cloud.firestore {
       allow update, delete: if isMaster();
     }
 
+    // Premium (concedido pelo master; gateway futuro grava via Admin SDK).
+    // A pessoa lê só o próprio grant; ninguém se autoconcede.
+    match /premiumGrants/{userId} {
+      allow read: if isMaster() || (signedIn() && request.auth.uid == userId);
+      allow create, update, delete: if isMaster();
+    }
+
     // Conversas e mensagens
     match /conversations/{pairId} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;
