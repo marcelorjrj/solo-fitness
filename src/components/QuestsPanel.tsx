@@ -5,9 +5,11 @@ import {
   generateDailyQuests,
   getXpForNextLevel,
   PlayerRPGState,
+  questMinSeconds,
   Quest,
   RPGItem,
 } from "../services/rpgSystem";
+import { pickAndUploadPhoto } from "../services/photoUpload";
 import {
   completeExtraDailyMission,
   PlayerWithExtraMission,
@@ -55,6 +57,9 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
   const [missionMinimized, setMissionMinimized] = useState(false);
   const [confirmingQuestId, setConfirmingQuestId] = useState<string | null>(null);
   const [resultado, setResultado] = useState("");
+  const [proofAttached, setProofAttached] = useState(false);
+  const [proofBusy, setProofBusy] = useState(false);
+  const [proofError, setProofError] = useState<string | null>(null);
   const xpProximo = getXpForNextLevel(player.nivel);
   const extraMission = (player as PlayerWithExtraMission).extraDailyMission;
 
@@ -81,9 +86,58 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
     }
   }, [extraMission?.status, extraMission?.expiresAt, extraMission?.dateKey, player, onUpdatePlayer]);
 
+  function handleStartQuest(quest: Quest) {
+    onUpdatePlayer(
+      {
+        ...player,
+        desafiosDiarios: player.desafiosDiarios.map((entry) =>
+          entry.id === quest.id ? { ...entry, startedAt: Date.now() } : entry
+        ),
+      },
+      {
+        droppedItem: null,
+        leveledUp: false,
+        aviso: "▶ Missão começada! Treine de verdade e conclua no fim.",
+      }
+    );
+  }
+
+  function handleStartExtraMission() {
+    if (!extraMission) return;
+    onUpdatePlayer(
+      {
+        ...player,
+        extraDailyMission: { ...extraMission, startedAt: Date.now() },
+      } as PlayerRPGState,
+      {
+        droppedItem: null,
+        leveledUp: false,
+        aviso: "▶ Missão Extra começada! Treine de verdade e conclua no fim.",
+      }
+    );
+  }
+
+  async function handleAttachProof() {
+    setProofBusy(true);
+    setProofError(null);
+    try {
+      // A foto não fica guardada no estado: só vale como prova (+20% XP).
+      const url = await pickAndUploadPhoto("", "reportPhotos");
+      if (url) setProofAttached(true);
+    } catch (photoError) {
+      setProofError(
+        photoError instanceof Error ? photoError.message : "Não consegui abrir a foto."
+      );
+    } finally {
+      setProofBusy(false);
+    }
+  }
+
   function handleConcluirQuest(quest: Quest) {
     const informado = resultado.trim();
-    const { nextState: completedState, droppedItem, leveledUp } = completeQuestWithRewards(player, quest.id);
+    const proof = proofAttached;
+    const { nextState: completedState, droppedItem, leveledUp, xpAwarded, xpCapped } =
+      completeQuestWithRewards(player, quest.id, { proof });
     const nextState: PlayerRPGState = {
       ...completedState,
       desafiosDiarios: completedState.desafiosDiarios.map((entry) =>
@@ -92,15 +146,22 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
     };
     setConfirmingQuestId(null);
     setResultado("");
+    setProofAttached(false);
     onUpdatePlayer(nextState, {
       droppedItem,
       leveledUp,
+      aviso: xpCapped
+        ? "Você atingiu o limite de XP de treino de hoje. A missão contou para a ofensiva. Amanhã tem mais!"
+        : proof
+          ? "✅ Treino verificado com foto: +20% de XP!"
+          : undefined,
       share: {
         title: quest.titulo,
-        subtitle: informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto,
+        subtitle: `${proof ? "✅ Treino verificado • " : ""}${informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto}`,
         stats: [
-          { label: "XP ganho", value: `+${quest.xpRecompensa}` },
+          { label: "XP ganho", value: `+${xpAwarded}` },
           { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
+          ...(proof ? [{ label: "Prova", value: "✅ Verificado" }] : []),
           { label: "Nível", value: String(nextState.nivel) },
         ],
       },
@@ -148,9 +209,26 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
               <Text style={styles.questMeta}>{extraMission.metaTexto}</Text>
               <Text style={styles.questDesc}>{extraMission.descricao}</Text>
               <Text style={styles.rewardText}>Recompensa: +{extraMission.xpReward} XP • Falha: -{extraMission.xpPenalty} XP (mínimo 0)</Text>
-              <TouchableOpacity style={styles.completeBtn} onPress={handleCompleteExtraMission}>
-                <Text style={styles.completeBtnText}>Concluir Missão Extra</Text>
-              </TouchableOpacity>
+              {!extraMission.startedAt ? (
+                <>
+                  <Text style={styles.questDesc}>
+                    Aperte Começar, treine de verdade e conclua no fim. (Se já treinou, a espera é de 1 minuto.)
+                  </Text>
+                  <TouchableOpacity style={styles.completeBtn} onPress={handleStartExtraMission}>
+                    <Text style={styles.completeBtnText}>▶ Começar Missão Extra</Text>
+                  </TouchableOpacity>
+                </>
+              ) : Date.now() - extraMission.startedAt < 60_000 ? (
+                <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
+                  <Text style={styles.completeBtnText}>
+                    ⏱️ Treinando... faltam {Math.ceil((60_000 - (Date.now() - extraMission.startedAt)) / 1000)}s para concluir
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity style={styles.completeBtn} onPress={handleCompleteExtraMission}>
+                  <Text style={styles.completeBtnText}>Concluir Missão Extra</Text>
+                </TouchableOpacity>
+              )}
             </>
           )}
         </View>
@@ -197,7 +275,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                 <Text style={styles.doneLabel}>
                   {isCoachPrescription && quest.xpRecompensa === 0
                     ? "✓ ENVIADA — AGUARDANDO AVALIAÇÃO DO PROFESSOR"
-                    : `✓ CONCLUÍDA HOJE${quest.resultadoInformado ? ` • Você fez: ${quest.resultadoInformado}` : ""}`}
+                    : `✓ CONCLUÍDA HOJE${quest.verifiedProof ? " • ✅ Treino verificado" : ""}${quest.resultadoInformado ? ` • Você fez: ${quest.resultadoInformado}` : ""}`}
                 </Text>
                 {onShareCompleted && !(isCoachPrescription && quest.xpRecompensa === 0) && (
                   <TouchableOpacity
@@ -205,7 +283,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                     onPress={() =>
                       onShareCompleted({
                         title: quest.titulo,
-                        subtitle: quest.metaTexto,
+                        subtitle: `${quest.verifiedProof ? "✅ Treino verificado • " : ""}${quest.metaTexto}`,
                         stats: [
                           { label: "XP ganho", value: `+${quest.xpRecompensa}` },
                           { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
@@ -248,21 +326,54 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                   onChangeText={setResultado}
                 />
                 <TouchableOpacity
+                  style={styles.proofBtn}
+                  disabled={proofBusy}
+                  onPress={() => void handleAttachProof()}
+                >
+                  <Text style={styles.proofBtnText}>
+                    {proofAttached
+                      ? "✅ Foto anexada: +20% de XP e selo verificado"
+                      : proofBusy
+                        ? "Abrindo fotos…"
+                        : "📷 Anexar foto do treino (+20% XP)"}
+                  </Text>
+                </TouchableOpacity>
+                {proofError && <Text style={styles.warningText}>{proofError}</Text>}
+                <TouchableOpacity
                   style={[styles.completeBtn, !resultado.trim() && styles.disabledBtn]}
                   disabled={!resultado.trim()}
                   onPress={() => handleConcluirQuest(quest)}
                 >
                   <Text style={styles.completeBtnText}>Confirmar conclusão</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => { setConfirmingQuestId(null); setResultado(""); }}>
+                <TouchableOpacity onPress={() => { setConfirmingQuestId(null); setResultado(""); setProofAttached(false); }}>
                   <Text style={styles.cancelText}>Voltar</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <>
-                <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
-                  <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
-                </TouchableOpacity>
+                {!quest.startedAt ? (
+                  <>
+                    <Text style={styles.questDesc}>
+                      Aperte Começar, treine de verdade e conclua no fim. (Se já treinou, a espera é curtinha.)
+                    </Text>
+                    <TouchableOpacity style={styles.completeBtn} onPress={() => handleStartQuest(quest)}>
+                      <Text style={styles.completeBtnText}>▶ Começar missão</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : Date.now() - quest.startedAt < questMinSeconds(quest) * 1000 ? (
+                  <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
+                    <Text style={styles.completeBtnText}>
+                      ⏱️ Treinando... faltam{" "}
+                      {Math.ceil((questMinSeconds(quest) * 1000 - (Date.now() - quest.startedAt)) / 1000)}s
+                      para concluir
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
+                    <Text style={styles.completeBtnText}>Marcar como Concluída</Text>
+                  </TouchableOpacity>
+                )}
                 {(() => {
                   const premiumGratisHoje =
                     isPremium && player.premiumRerollDateKey !== todayKey();
@@ -324,8 +435,10 @@ const styles = StyleSheet.create({
   questDesc: { color: "#9CA3AF", fontSize: 12 },
   warningText: { color: "#FBBF24", fontSize: 12 },
   doneLabel: { color: "#34D399", fontSize: 12, fontWeight: "800", marginTop: 4 },
-  completeBtn: { backgroundColor: "#2563EB", paddingVertical: 8, borderRadius: 6, alignItems: "center", marginTop: 4 },
-  completeBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  completeBtn: { backgroundColor: "#2563EB", paddingVertical: 13, paddingHorizontal: 10, borderRadius: 8, alignItems: "center", marginTop: 4 },
+  completeBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", textAlign: "center" },
+  proofBtn: { borderWidth: 1, borderColor: "#34D399", borderRadius: 8, paddingVertical: 13, paddingHorizontal: 10, alignItems: "center" },
+  proofBtnText: { color: "#6EE7B7", fontSize: 14, fontWeight: "800", textAlign: "center" },
   shareBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, marginTop: 6 },
   shareBtnText: { color: "#67E8F9", fontSize: 12, fontWeight: "800" },
   confirmBox: { gap: 8, marginTop: 4 },

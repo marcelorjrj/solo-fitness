@@ -18,7 +18,9 @@ import { DuelPanel } from "../components/DuelPanel";
 import { InstallAppButton } from "../components/InstallAppButton";
 import { PremiumPanel } from "../components/PremiumPanel";
 import { isPremiumActive, PremiumGrant, subscribePremiumGrant } from "../services/premium";
-import { ensurePublicProfile, ensureSeedGuilds, isBanActive, isMasterEmail, loadBan, UserBan } from "../services/community";
+import { ensurePublicProfile, ensureSeedGuilds, GuildDoc, isBanActive, isMasterEmail, loadBan, loadGuilds, loadMyMemberships, UserBan } from "../services/community";
+import { ProfessionalPanel, ProfessionalWorkspace } from "../components/ProfessionalPanel";
+import { ProfessionalProfile, subscribeMyProfessionalProfile } from "../services/professional";
 import { DropRewardBanner } from "../components/DropRewardBanner";
 import { completeRun, PlayerWithRuns, RunDraft } from "../services/running";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
@@ -73,6 +75,9 @@ export function SoloRpgScreen() {
   const [ban, setBan] = useState<UserBan | null>(null);
   const [premiumGrant, setPremiumGrant] = useState<PremiumGrant | null>(null);
   const [locationGranted, setLocationGranted] = useState<boolean | null>(null);
+  const [professionalProfile, setProfessionalProfile] = useState<ProfessionalProfile | null>(null);
+  const [professionalMode, setProfessionalMode] = useState(false);
+  const [staffGuilds, setStaffGuilds] = useState<GuildDoc[]>([]);
   const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
@@ -84,7 +89,15 @@ export function SoloRpgScreen() {
     let finalState = nextState;
     let finalFeedback = feedback;
     const gainedXp = getTotalXp(nextState) - getTotalXp(playerRef.current);
-    if (gainedXp > 0) {
+    // Missão concluída conta para a ofensiva mesmo se o teto diário zerou o XP.
+    const completedBefore = new Set(
+      playerRef.current.desafiosDiarios.filter((q) => q.concluida).map((q) => q.id)
+    );
+    const trainedSignal =
+      nextState.desafiosDiarios.some((q) => q.concluida && !completedBefore.has(q.id)) ||
+      ((nextState as PlayerWithExtraMission).extraDailyMission?.status === "completed" &&
+        (playerRef.current as PlayerWithExtraMission).extraDailyMission?.status !== "completed");
+    if (gainedXp > 0 || trainedSignal) {
       const today = localDateKey();
       const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
       const last = nextState.streakLastDate;
@@ -159,6 +172,10 @@ export function SoloRpgScreen() {
 
   const isMaster = isMasterEmail(user?.email);
   const isPremium = isMaster || isPremiumActive(premiumGrant);
+  const canOpenProfessional =
+    isMaster ||
+    (professionalProfile?.status === "verified" && professionalProfile.tipo === "professor") ||
+    staffGuilds.length > 0;
 
   const buildMoment = useCallback((
     currentUser: User | null,
@@ -299,6 +316,38 @@ export function SoloRpgScreen() {
     if (!user) { setPremiumGrant(null); return; }
     return subscribePremiumGrant(user.uid, setPremiumGrant);
   }, [user]);
+
+  useEffect(() => {
+    if (!user) { setProfessionalProfile(null); setProfessionalMode(false); return; }
+    return subscribeMyProfessionalProfile(user.uid, setProfessionalProfile);
+  }, [user]);
+
+  const refreshStaffGuilds = useCallback(async () => {
+    if (!user) { setStaffGuilds([]); return; }
+    const [guilds, mine] = await Promise.all([
+      loadGuilds().catch(() => [] as GuildDoc[]),
+      loadMyMemberships(user.uid).catch(() => []),
+    ]);
+    const master = isMasterEmail(user.email);
+    setStaffGuilds(
+      guilds.filter(
+        (guild) =>
+          guild.kind === "academia" &&
+          (master ||
+            guild.ownerUid === user.uid ||
+            mine.some(
+              (member) =>
+                member.guildId === guild.guildId &&
+                member.status === "active" &&
+                (member.role === "owner" || member.role === "professor")
+            ))
+      )
+    );
+  }, [user]);
+
+  useEffect(() => {
+    void refreshStaffGuilds();
+  }, [refreshStaffGuilds, activeTab, professionalMode]);
 
   useEffect(() => {
     void remindersEnabled().then(setRemindersOn);
@@ -526,6 +575,17 @@ export function SoloRpgScreen() {
             onDismiss={() => setRecentDrop(null)}
           />
         )}
+        {professionalMode && user ? (
+          <ProfessionalWorkspace
+            uid={user.uid}
+            displayName={displayName}
+            guilds={staffGuilds}
+            onBack={() => setProfessionalMode(false)}
+            onSyncPrescriptions={(items) => applyPrescribedReconciliation(user, items)}
+            onViewInventory={() => { setProfessionalMode(false); setActiveTab("inventario"); }}
+          />
+        ) : (
+        <>
         <View style={styles.tabsRow}>{tabs.map((tab) => {
           const selected = activeTab === tab.key;
           return <TouchableOpacity key={tab.key} style={[styles.tabBtn, selected && styles.tabBtnActive]} onPress={() => handleTabPress(tab.key)}><Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>;
@@ -601,6 +661,16 @@ export function SoloRpgScreen() {
             potionAvailable={player.premiumPotionWeekKey !== weekKey()}
             onCollectPotion={handleCollectPremiumPotion}
           />
+          {user && (
+            <ProfessionalPanel
+              uid={user.uid}
+              displayName={displayName}
+              isMaster={isMaster}
+              profile={professionalProfile}
+              canOpenWorkspace={canOpenProfessional}
+              onOpenWorkspace={() => setProfessionalMode(true)}
+            />
+          )}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>🔥 OFENSIVA (dias seguidos treinando) • {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "DIA" : "DIAS"}</Text>
             <Text style={styles.statLine}>
@@ -724,6 +794,8 @@ export function SoloRpgScreen() {
               <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />
             )}
           </View>
+        )}
+        </>
         )}
       </View>
     </ScrollView>

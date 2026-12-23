@@ -1,4 +1,4 @@
-import { PlayerRPGState, getHunterRankTitle } from "./rpgSystem";
+import { applyDailyXpCap, PlayerRPGState, getHunterRankTitle } from "./rpgSystem";
 
 export type ExtraMissionStatus = "active" | "completed" | "expired" | "none";
 export type ExtraMissionKind = "volume" | "cardio" | "consistencia";
@@ -15,6 +15,9 @@ export interface ExtraDailyMission {
   status: ExtraMissionStatus;
   xpReward: number;
   xpPenalty: number;
+  /** Quando a pessoa apertou "Começar" (anti-burla: mínimo de 60s). */
+  startedAt?: number;
+  verifiedProof?: boolean;
 }
 
 export type PlayerWithExtraMission = PlayerRPGState & { extraDailyMission?: ExtraDailyMission };
@@ -130,14 +133,19 @@ export function completeExtraDailyMission(
   if (!mission || mission.status !== "active" || now >= mission.expiresAt) {
     return { state: reconciled.state, message: reconciled.message || "O prazo desta Missão Extra já terminou.", completed: false };
   }
-  const xpUpdate = addXp(reconciled.state, mission.xpReward);
+  const cap = applyDailyXpCap(reconciled.state, mission.xpReward);
+  const xpUpdate = addXp(reconciled.state, cap.xpAwarded);
   return {
     state: {
       ...reconciled.state,
       ...xpUpdate,
+      xpEarnedToday: cap.xpEarnedToday,
+      xpEarnedDateKey: cap.xpEarnedDateKey,
       extraDailyMission: { ...mission, status: "completed" },
     },
-    message: `Missão Extra concluída! +${mission.xpReward} XP.${xpUpdate.nivel > reconciled.state.nivel ? " NÍVEL AUMENTADO!" : ""}`,
+    message: cap.capped
+      ? "Missão Extra concluída! Você atingiu o limite de XP de treino de hoje. Amanhã tem mais!"
+      : `Missão Extra concluída! +${cap.xpAwarded} XP.${xpUpdate.nivel > reconciled.state.nivel ? " NÍVEL AUMENTADO!" : ""}`,
     completed: true,
   };
 }

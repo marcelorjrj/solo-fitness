@@ -29,6 +29,10 @@ export interface Quest {
   expiraEm?: number;
   /** Quanto a pessoa informou ter feito ao concluir (repetições/minutos). */
   resultadoInformado?: string;
+  /** Quando a pessoa apertou "Começar missão" (anti-burla: tempo mínimo). */
+  startedAt?: number;
+  /** Concluiu com foto de prova anexada (+20% XP, selo verificado). */
+  verifiedProof?: boolean;
 }
 
 export interface PlayerAppearance {
@@ -72,12 +76,51 @@ export interface PlayerRPGState {
   premiumRerollDateKey?: string;
   /** Pessoa já viu/dispensou o card que explica a localização. */
   locationPromptDismissed?: boolean;
+  /** Anti-burla: XP de treino ganho hoje e o dia (teto diário). */
+  xpEarnedToday?: number;
+  xpEarnedDateKey?: string;
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];
 
 export function getTodayKey(): string {
   return new Date().toISOString().split("T")[0];
+}
+
+/** Dia local "AAAA-MM-DD" (o teto de XP zera à meia-noite da pessoa). */
+export function getLocalDateKey(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Teto de XP de treino por dia: depois disso a missão conta, mas sem XP. */
+export const DAILY_TRAINING_XP_CAP = 600;
+
+/**
+ * Aplica o teto diário a um ganho de XP de treino.
+ * Retorna quanto de XP entra de verdade e os campos atualizados do estado.
+ */
+export function applyDailyXpCap(
+  state: PlayerRPGState,
+  xpGain: number
+): { xpAwarded: number; capped: boolean; xpEarnedToday: number; xpEarnedDateKey: string } {
+  const today = getLocalDateKey();
+  const earnedSoFar = state.xpEarnedDateKey === today ? state.xpEarnedToday ?? 0 : 0;
+  const xpAwarded = Math.max(0, Math.min(xpGain, DAILY_TRAINING_XP_CAP - earnedSoFar));
+  return {
+    xpAwarded,
+    capped: xpAwarded < xpGain,
+    xpEarnedToday: earnedSoFar + xpAwarded,
+    xpEarnedDateKey: today,
+  };
+}
+
+/** Tempo mínimo (segundos) entre começar e concluir uma missão. */
+export function questMinSeconds(quest: Pick<Quest, "categoria" | "metaTexto">): number {
+  if (quest.categoria === "cardio") {
+    const match = quest.metaTexto.match(/(\d+(?:[.,]\d+)?)\s*min/i);
+    if (match) return Math.max(60, Math.round(Number(match[1].replace(",", ".")) * 30));
+  }
+  return 60;
 }
 
 export function getXpForNextLevel(nivel: number): number {
@@ -192,7 +235,11 @@ export function rollItemDrop(categoria: WorkoutCategory, boostChance = 1): RPGIt
   return rollWeightedItemDrop(categoria, rarityBoost);
 }
 
-export function completeQuestWithRewards(state: PlayerRPGState, questId: string): { nextState: PlayerRPGState; droppedItem: RPGItem | null; leveledUp: boolean } {
+export function completeQuestWithRewards(
+  state: PlayerRPGState,
+  questId: string,
+  options?: { proof?: boolean }
+): { nextState: PlayerRPGState; droppedItem: RPGItem | null; leveledUp: boolean; xpAwarded: number; xpCapped: boolean } {
   let targetQuest: Quest | undefined;
   let isInstant = false;
   if (state.desafioInstantaneoAtivo?.id === questId) {
@@ -201,13 +248,17 @@ export function completeQuestWithRewards(state: PlayerRPGState, questId: string)
   } else {
     targetQuest = state.desafiosDiarios.find((q) => q.id === questId);
   }
-  if (!targetQuest || targetQuest.concluida) return { nextState: state, droppedItem: null, leveledUp: false };
+  if (!targetQuest || targetQuest.concluida)
+    return { nextState: state, droppedItem: null, leveledUp: false, xpAwarded: 0, xpCapped: false };
   const dentroDoPrazo = !isInstant || !targetQuest.expiraEm || Date.now() <= targetQuest.expiraEm;
   const multiplicadorRapido = isInstant && dentroDoPrazo ? 1.5 : 1;
   const chanceFinal = Math.min(0.95, targetQuest.chanceDropBase * multiplicadorRapido);
   const droppedItem = Math.random() <= chanceFinal ? rollItemDrop(targetQuest.categoria, multiplicadorRapido) : null;
+  // Foto de prova vale +20% de XP; o teto diário limita o total do dia.
+  const proofBonus = options?.proof ? Math.round(targetQuest.xpRecompensa * 0.2) : 0;
+  const cap = applyDailyXpCap(state, targetQuest.xpRecompensa + proofBonus);
   let nivel = state.nivel;
-  let xp = state.xp + targetQuest.xpRecompensa;
+  let xp = state.xp + cap.xpAwarded;
   let leveledUp = false;
   while (xp >= getXpForNextLevel(nivel)) {
     xp -= getXpForNextLevel(nivel);
@@ -217,10 +268,12 @@ export function completeQuestWithRewards(state: PlayerRPGState, questId: string)
   const nextState: PlayerRPGState = {
     ...state, nivel, xp, moedas: state.moedas + targetQuest.moedasRecompensa,
     inventario: droppedItem ? [...state.inventario, droppedItem] : state.inventario,
-    desafiosDiarios: isInstant ? state.desafiosDiarios : state.desafiosDiarios.map((q) => q.id === questId ? { ...q, concluida: true } : q),
+    desafiosDiarios: isInstant ? state.desafiosDiarios : state.desafiosDiarios.map((q) => q.id === questId ? { ...q, concluida: true, verifiedProof: options?.proof ? true : q.verifiedProof } : q),
     desafioInstantaneoAtivo: isInstant ? null : state.desafioInstantaneoAtivo,
+    xpEarnedToday: cap.xpEarnedToday,
+    xpEarnedDateKey: cap.xpEarnedDateKey,
   };
-  return { nextState, droppedItem, leveledUp };
+  return { nextState, droppedItem, leveledUp, xpAwarded: cap.xpAwarded, xpCapped: cap.capped };
 }
 
 export function sellInventoryItem(state: PlayerRPGState, itemId: string): PlayerRPGState {

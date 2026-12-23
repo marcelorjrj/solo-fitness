@@ -46,6 +46,13 @@ service cloud.firestore {
       return isGuildOwner(guildId) || isActiveRole(guildId, ["professor"]);
     }
 
+    // Guilda da comunidade (sem CNPJ) não prescreve. Sem doc (catálogo
+    // inicial) conta como academia, como nas guildas antigas.
+    function guildIsAcademia(guildId) {
+      return !exists(/databases/$(database)/documents/guilds/$(guildId))
+        || get(/databases/$(database)/documents/guilds/$(guildId)).data.get("kind", "academia") != "comunidade";
+    }
+
     // Perfil privado do usuário
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isMaster());
@@ -71,7 +78,11 @@ service cloud.firestore {
         && (request.auth.uid == userId || isMaster())
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() <= 80;
+        && request.resource.data.displayName.size() <= 80
+        // Selo de professor verificado: só o master liga/desliga.
+        && (isMaster()
+          || request.resource.data.get("professorVerificado", false)
+            == (resource == null ? false : resource.data.get("professorVerificado", false)));
       allow delete: if signedIn() && (request.auth.uid == userId || isMaster());
     }
 
@@ -82,12 +93,23 @@ service cloud.firestore {
       allow create: if isMaster()
         || (signedIn()
           && request.resource.data.ownerUid == request.auth.uid
-          && request.resource.data.verificationStatus == "pending");
+          && (
+            // Grupo da comunidade (sem CNPJ) nasce liberado, sem prescrição.
+            (request.resource.data.get("kind", "academia") == "comunidade"
+              && request.resource.data.verificationStatus == "verified")
+            // Academia nasce pendente até o master conferir o CNPJ.
+            || (request.resource.data.get("kind", "academia") == "academia"
+              && request.resource.data.verificationStatus == "pending")
+          ));
       allow update: if isGuildOwner(guildId)
         && (isMaster() || request.resource.data.ownerUid == resource.data.ownerUid)
         && (isMaster()
           || request.resource.data.get("verificationStatus", "verified")
-            == resource.data.get("verificationStatus", "verified"));
+            == resource.data.get("verificationStatus", "verified"))
+        // Tipo da guilda não muda depois de criada (só master).
+        && (isMaster()
+          || request.resource.data.get("kind", "academia")
+            == resource.data.get("kind", "academia"));
       allow delete: if isMaster()
         || (signedIn() && resource.data.ownerUid == request.auth.uid);
     }
@@ -151,7 +173,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.coachUid == request.auth.uid
         && request.resource.data.status == "assigned"
-        && isGuildStaff(request.resource.data.guildId);
+        && isGuildStaff(request.resource.data.guildId)
+        && guildIsAcademia(request.resource.data.guildId);
 
       allow update: if signedIn() && (
         (
@@ -252,6 +275,46 @@ service cloud.firestore {
     match /premiumGrants/{userId} {
       allow read: if isMaster() || (signedIn() && request.auth.uid == userId);
       allow create, update, delete: if isMaster();
+    }
+
+    // Verificação profissional (CREF/CNPJ + foto do documento): privado.
+    // Só a pessoa e o master leem; nasce pendente; só o master aprova.
+    match /professionalProfiles/{userId} {
+      allow read: if isMaster() || (signedIn() && request.auth.uid == userId);
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.status == "pending"
+        && request.resource.data.tipo in ["professor", "academia"]
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 1
+        && request.resource.data.nome.size() <= 80
+        && request.resource.data.get("cref", "") is string
+        && request.resource.data.get("cref", "").size() <= 10
+        && request.resource.data.get("uf", "") is string
+        && request.resource.data.get("uf", "").size() <= 2
+        && request.resource.data.get("cnpj", "") is string
+        && request.resource.data.get("cnpj", "").size() <= 14
+        && request.resource.data.get("docPhotoURL", "") is string
+        && request.resource.data.get("docPhotoURL", "").size() <= 700000;
+      allow update: if isMaster()
+        || (signedIn()
+          && request.auth.uid == userId
+          && resource.data.status == "rejected"
+          && request.resource.data.uid == userId
+          && request.resource.data.status == "pending"
+          && request.resource.data.tipo in ["professor", "academia"]
+          && request.resource.data.nome is string
+          && request.resource.data.nome.size() <= 80
+          && request.resource.data.get("cref", "") is string
+          && request.resource.data.get("cref", "").size() <= 10
+          && request.resource.data.get("uf", "") is string
+          && request.resource.data.get("uf", "").size() <= 2
+          && request.resource.data.get("cnpj", "") is string
+          && request.resource.data.get("cnpj", "").size() <= 14
+          && request.resource.data.get("docPhotoURL", "") is string
+          && request.resource.data.get("docPhotoURL", "").size() <= 700000);
+      allow delete: if isMaster() || (signedIn() && request.auth.uid == userId);
     }
 
     // Conversas e mensagens

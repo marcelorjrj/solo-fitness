@@ -45,6 +45,9 @@ interface Props {
   displayName: string;
   onSyncPrescriptions?: (items: HunterPrescriptionItem[]) => Promise<void> | void;
   onViewInventory?: () => void;
+  /** Modo Profissional: força a guilda (seletor fica fora do painel). */
+  forcedGuildId?: string | null;
+  onPendingReviewsChange?: (count: number) => void;
 }
 
 type ContextFilter = ExerciseContext;
@@ -149,7 +152,7 @@ function mergeDraftIntoExecution(
   };
 }
 
-export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInventory }: Props) {
+export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInventory, forcedGuildId, onPendingReviewsChange }: Props) {
   const [membership, setMembership] = useState<GuildMembership | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [role, setRole] = useState<GuildRole | null>(null);
@@ -181,6 +184,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [guildKind, setGuildKind] = useState<"academia" | "comunidade">("academia");
 
   const availableExercises = useMemo(
     () => filterExercises({ nivel: 50, contexto: context, equipamento: equipment }),
@@ -212,11 +216,20 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
         loadHunterPrescriptions(uid),
       ]);
       let effectiveGuild = guild;
-      if (!effectiveGuild) {
+      const allGuilds = await loadGuilds().catch(() => []);
+      if (forcedGuildId) {
+        const guildDoc = allGuilds.find((entry) => entry.guildId === forcedGuildId);
+        effectiveGuild = {
+          guildId: forcedGuildId,
+          guildNome: guildDoc?.nome ?? forcedGuildId,
+          guildRegiao: guildDoc?.regiao ?? "",
+          guildJoinedAt: Date.now(),
+        };
+      } else if (!effectiveGuild) {
         const mine = await loadMyMemberships(uid).catch(() => []);
         const active = mine.find((entry) => entry.status === "active");
         if (active) {
-          const guildDoc = (await loadGuilds().catch(() => [])).find((entry) => entry.guildId === active.guildId);
+          const guildDoc = allGuilds.find((entry) => entry.guildId === active.guildId);
           effectiveGuild = {
             guildId: active.guildId,
             guildNome: guildDoc?.nome ?? active.guildId,
@@ -225,12 +238,18 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           };
         }
       }
+      const effectiveKind =
+        allGuilds.find((entry) => entry.guildId === effectiveGuild?.guildId)?.kind ?? "academia";
+      setGuildKind(effectiveKind);
       setMembership(effectiveGuild);
       setLegacyCoach(legacy);
       setPrescriptions(assigned);
       const member = effectiveGuild ? await loadMyGuildRole(effectiveGuild.guildId, uid).catch(() => null) : null;
       setRole(member?.status === "active" ? member.role : null);
-      const canCoach = canPrescribe(member?.role ?? null, member?.status ?? null, master);
+      // Guilda da comunidade (sem CNPJ) não prescreve nem avalia.
+      const canCoach =
+        effectiveKind !== "comunidade" &&
+        canPrescribe(member?.role ?? null, member?.status ?? null, master);
       setEnabled(canCoach);
 
       if (effectiveGuild) {
@@ -258,6 +277,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           setMyPrescriptions(await loadMyPrescriptions(uid).catch(() => []));
           const queue = await loadGuildReviews(guild.guildId, uid);
           setPendingReviews(queue.pending);
+          onPendingReviewsChange?.(queue.pending.length);
           setEvaluatedReviews(queue.evaluated);
         } else {
           setMyPrescriptions([]);
@@ -276,7 +296,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
     } finally {
       setLoading(false);
     }
-  }, [syncWithHostPlayer, uid]);
+  }, [syncWithHostPlayer, uid, forcedGuildId, master, onPendingReviewsChange]);
 
   useEffect(() => {
     void refresh();
@@ -518,6 +538,12 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
                 ? `Aluno em ${membership.guildNome}. Prescrever e avaliar é papel do dono e dos professores.`
                 : "Sem guilda vinculada. Entre numa academia na lista acima."}
         </Text>
+        {guildKind === "comunidade" && (
+          <Text style={styles.muted}>
+            👥 Esta é uma guilda da comunidade (grupo sem CNPJ): vale para desafio, ranking e
+            social. Prescrever treino é só em academia verificada, com professor liberado.
+          </Text>
+        )}
         {!enabled && legacyCoach && (
           <Text style={styles.muted}>
             Você tinha o papel de professor antigo ativado por conta própria. Na hierarquia nova, quem concede é o dono da academia ou o master.

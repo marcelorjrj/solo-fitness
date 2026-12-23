@@ -340,6 +340,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                   <Text style={styles.body} numberOfLines={1}>{person.displayName}</Text>
                   <Text style={styles.muted}>
                     {person.regiao || "Sem região"} • Nv. {person.nivel}
+                    {person.professorVerificado ? " • ✅ Professor verificado" : ""}
                     {link?.status === "accepted" ? " • Amigos" : link ? " • Pedido pendente" : ""}
                     {master && isBanActive(bans.find((entry) => entry.uid === person.uid) ?? null)
                       ? ` • 🚫 Banido${bans.find((entry) => entry.uid === person.uid)?.bannedUntil ? ` até ${new Date(bans.find((entry) => entry.uid === person.uid)!.bannedUntil!).toLocaleString()}` : " (definitivo)"}`

@@ -3,6 +3,7 @@ import {
   PlayerWithExtraMission,
 } from "./extraDailyMission";
 import {
+  applyDailyXpCap,
   completeQuestWithRewards,
   getXpForNextLevel,
   PlayerRPGState,
@@ -90,7 +91,9 @@ function validateDraft(draft: RunDraft): void {
     throw new Error(`Corrida inválida: são necessários pelo menos ${RUN_MIN_DISTANCE_KM.toFixed(1)} km e 5 minutos.`);
   }
   if (draft.distanceKm / (draft.durationSeconds / 3600) > RUN_MAX_SPEED_KMH) {
-    throw new Error(`Corrida inválida: a velocidade média ultrapassou ${RUN_MAX_SPEED_KMH} km/h.`);
+    throw new Error(
+      "Ritmo impossível detectado — corrida não contou XP. Confira a distância e o tempo e tente de novo."
+    );
   }
   if (draft.completedAt < draft.startedAt || draft.completedAt - draft.startedAt < draft.durationSeconds * 1000) {
     throw new Error("Os horários informados não correspondem à duração da corrida.");
@@ -132,8 +135,16 @@ export function completeRun(
   const paceMinPerKm = distanceKm > 0 ? durationSeconds / 60 / distanceKm : 0;
   const averageSpeedKmh = distanceKm / (durationSeconds / 3600);
   const xpBase = Math.min(40, Math.max(5, Math.round(distanceKm * 10) + 5));
-  const xpEarned = Math.min(xpBase, Math.max(0, RUN_DAILY_XP_CAP - progress.xpEarned));
-  let next: PlayerRPGState = { ...state, ...awardXp(state, xpEarned) };
+  const runCapXp = Math.min(xpBase, Math.max(0, RUN_DAILY_XP_CAP - progress.xpEarned));
+  // O XP da corrida também respeita o teto diário de XP de treino.
+  const dailyCap = applyDailyXpCap(state, runCapXp);
+  const xpEarned = dailyCap.xpAwarded;
+  let next: PlayerRPGState = {
+    ...state,
+    ...awardXp(state, xpEarned),
+    xpEarnedToday: dailyCap.xpEarnedToday,
+    xpEarnedDateKey: dailyCap.xpEarnedDateKey,
+  };
   const messages: string[] = [];
 
   // A continuous run fulfills the daily cardio quest when its stated minute goal is met.

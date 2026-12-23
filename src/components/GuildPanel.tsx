@@ -28,6 +28,7 @@ import {
   updateGuild,
 } from "../services/community";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import { isValidCnpj, submitProfessionalRequest } from "../services/professional";
 import { shareMoment } from "../services/shareMoment";
 import {
   createGuildMembership,
@@ -63,6 +64,9 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newGuildName, setNewGuildName] = useState("");
+  const [newGuildKind, setNewGuildKind] = useState<"academia" | "comunidade">("academia");
+  const [newGuildCnpj, setNewGuildCnpj] = useState("");
+  const [newGuildPhoto, setNewGuildPhoto] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [treasuries, setTreasuries] = useState<Record<string, number>>({});
   const [editPhoto, setEditPhoto] = useState("");
@@ -288,13 +292,34 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
 
   const handleCreateGuild = () =>
     run(async () => {
-      if (!newGuildName.trim()) throw new Error("Dê um nome para a academia.");
-      const guild = await createGuild(uid, newGuildName, regiao, "", master);
+      if (!newGuildName.trim())
+        throw new Error(newGuildKind === "academia" ? "Dê um nome para a academia." : "Dê um nome para o grupo.");
+      if (newGuildKind === "academia" && !master && !isValidCnpj(newGuildCnpj))
+        throw new Error("Academia precisa de CNPJ válido. Confira os números. Grupo sem CNPJ? Escolha Grupo da comunidade.");
+      if (newGuildKind === "academia" && !master && !newGuildPhoto)
+        throw new Error("Anexe uma foto da fachada ou do alvará para o master conferir.");
+      const guild = await createGuild(uid, newGuildName, regiao, "", master, newGuildKind);
       await setGuildMember(guild.guildId, myProfile, "owner");
       await syncLegacy(guild);
+      if (newGuildKind === "academia" && !master) {
+        // CNPJ vai para o pedido privado de verificação (só o master vê).
+        await submitProfessionalRequest(uid, {
+          tipo: "academia",
+          nome: newGuildName.trim(),
+          cnpj: newGuildCnpj,
+          guildId: guild.guildId,
+          docPhotoURL: newGuildPhoto ?? undefined,
+        }).catch(() => undefined);
+      }
       setNewGuildName("");
+      setNewGuildCnpj("");
+      setNewGuildPhoto(null);
       setManageGuildId(guild.guildId);
-    }, master ? "Academia criada e verificada." : "Academia criada. Ela fica aguardando a verificação do master para aparecer para todo mundo.");
+    }, newGuildKind === "comunidade"
+      ? "👥 Guilda da comunidade criada! Já aparece para todo mundo."
+      : master
+        ? "Academia criada e verificada."
+        : "Academia criada. Ela fica aguardando a verificação do master (CNPJ) para aparecer para todo mundo.");
 
   const handleDeleteGuild = (guild: GuildDoc) =>
     run(async () => {
@@ -349,7 +374,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
         </TouchableOpacity>
       </View>
       <Text style={styles.subtitle}>
-        Peça para entrar numa academia ou crie a sua. Academia nova só aparece para todos depois da verificação do master. Professor também precisa ser liberado pelo dono da guilda ou pelo master.
+        Academia (com CNPJ) prescreve treino e só aparece para todos depois da verificação do master. Grupo da comunidade (sem CNPJ) é só para desafio e social, sem prescrição.
       </Text>
 
       <View style={styles.currentCard}>
@@ -490,7 +515,13 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
             <View style={styles.guildHeader}>
               {guild.photoURL ? <Image source={{ uri: guild.photoURL }} style={styles.guildPhoto} /> : null}
               <Text style={styles.guildName}>{guild.nome}</Text>
-              <Text style={styles.badge}>{guild.verificationStatus === "pending" ? "AGUARDANDO VERIFICAÇÃO" : guild.categoria}</Text>
+              <Text style={styles.badge}>
+                {guild.verificationStatus === "pending"
+                  ? "AGUARDANDO VERIFICAÇÃO"
+                  : guild.kind === "comunidade"
+                    ? "👥 Guilda da comunidade"
+                    : "🏢 Academia verificada"}
+              </Text>
             </View>
             <Text style={styles.meta}>
               {guild.regiao}
@@ -554,7 +585,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                   <Text style={styles.leaveText}>Sair da guilda</Text>
                 </TouchableOpacity>
               )}
-              {mine?.status === "active" && mine.role === "aluno" && (
+              {guild.kind === "academia" && mine?.status === "active" && mine.role === "aluno" && (
                 mine.professorRequest ? (
                   <TouchableOpacity
                     style={styles.leaveButton}
@@ -592,16 +623,67 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
       })}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>CRIAR MINHA ACADEMIA</Text>
+        <Text style={styles.cardTitle}>CRIAR MINHA GUILDA</Text>
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.kindChoice, newGuildKind === "academia" && styles.kindChoiceActive]}
+            onPress={() => setNewGuildKind("academia")}
+          >
+            <Text style={styles.kindChoiceText}>🏢 Academia</Text>
+            <Text style={styles.meta}>Com CNPJ • prescreve treino</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.kindChoice, newGuildKind === "comunidade" && styles.kindChoiceActive]}
+            onPress={() => setNewGuildKind("comunidade")}
+          >
+            <Text style={styles.kindChoiceText}>👥 Grupo da comunidade</Text>
+            <Text style={styles.meta}>Sem CNPJ • só desafio e social</Text>
+          </TouchableOpacity>
+        </View>
         <TextInput
           style={styles.input}
-          placeholder="Nome da academia"
+          placeholder={newGuildKind === "academia" ? "Nome da academia" : "Nome do grupo"}
           placeholderTextColor="#64748B"
           value={newGuildName}
           onChangeText={setNewGuildName}
         />
+        {newGuildKind === "academia" && !master && (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="CNPJ da academia (ex.: 12.345.678/0001-90)"
+              placeholderTextColor="#64748B"
+              keyboardType="number-pad"
+              value={newGuildCnpj}
+              onChangeText={setNewGuildCnpj}
+            />
+            <Text style={styles.muted}>
+              O CNPJ e a foto ficam privados: só o master confere.
+            </Text>
+            <TouchableOpacity
+              style={styles.manageButton}
+              disabled={updating || saving}
+              onPress={() =>
+                void run(async () => {
+                  const url = await pickAndUploadPhoto(uid, "reportPhotos");
+                  if (url) setNewGuildPhoto(url);
+                }, "Foto anexada!")
+              }
+            >
+              <Text style={styles.manageText}>
+                {newGuildPhoto ? "✅ Foto da fachada/alvará anexada" : "📷 Anexar foto da fachada ou do alvará"}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
         <TouchableOpacity style={[styles.joinButton, (updating || saving) && styles.disabled]} disabled={updating || saving} onPress={() => void handleCreateGuild()}>
-          <Text style={styles.joinText}>{master ? "Criar academia verificada" : "Criar e pedir verificação"}</Text>
+          <Text style={styles.joinText}>
+            {newGuildKind === "comunidade"
+              ? "Criar grupo da comunidade"
+              : master
+                ? "Criar academia verificada"
+                : "Criar e pedir verificação"}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -689,10 +771,17 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
               <View key={member.uid} style={styles.memberRow}>
                 <View style={styles.memberInfo}>
                   <Text style={styles.body}>{member.displayName}</Text>
-                  <Text style={styles.meta}>{ROLE_LABEL[member.role]}{member.professorRequest && member.role === "aluno" ? " • pediu para ser professor" : ""}</Text>
+                  <Text style={styles.meta}>
+                    {ROLE_LABEL[member.role]}
+                    {profileOf(member).professorVerificado ? " • ✅ Professor verificado" : ""}
+                    {member.professorRequest && member.role === "aluno" ? " • pediu para ser professor" : ""}
+                    {member.professorRequest && member.role === "aluno" && !profileOf(member).professorVerificado
+                      ? " • ⚠️ sem CREF verificado"
+                      : ""}
+                  </Text>
                 </View>
                 <View style={styles.row}>
-                  {canManage && member.role === "aluno" && member.professorRequest && (
+                  {manageGuild.kind === "academia" && canManage && member.role === "aluno" && member.professorRequest && (
                     <>
                       <TouchableOpacity
                         style={styles.smallButton}
@@ -710,7 +799,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                       </TouchableOpacity>
                     </>
                   )}
-                  {canManage && member.role !== "professor" && !member.professorRequest && (
+                  {manageGuild.kind === "academia" && canManage && member.role !== "professor" && !member.professorRequest && (
                     <TouchableOpacity
                       style={styles.smallButton}
                       disabled={updating}
@@ -801,17 +890,36 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
       {notice && <Text style={styles.notice}>{notice}</Text>}
       {error && <Text style={styles.errorText}>{error}</Text>}
 
-      <View style={styles.guidanceHeader}>
-        <View>
-          <Text style={styles.title}>Professor e séries</Text>
-          <Text style={styles.muted}>Séries prescritas, avaliações e recompensas.</Text>
+      {guilds.find((guild) => guild.guildId === activeMembership?.guildId)?.kind === "comunidade" &&
+      !myMemberships.some(
+        (member) =>
+          member.status === "active" &&
+          (member.role === "owner" || member.role === "professor") &&
+          guilds.find((guild) => guild.guildId === member.guildId)?.kind === "academia"
+      ) &&
+      !master ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>👥 GUILDA DA COMUNIDADE</Text>
+          <Text style={styles.muted}>
+            Grupo sem CNPJ é para desafio, ranking e social. Prescrever treino é só em academia
+            verificada, com professor liberado.
+          </Text>
         </View>
-        <TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}>
-          <Text style={styles.guidanceToggleText}>{showGuidance ? "Ocultar" : "Abrir"}</Text>
-        </TouchableOpacity>
-      </View>
-      {showGuidance && (
-        <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />
+      ) : (
+        <>
+          <View style={styles.guidanceHeader}>
+            <View>
+              <Text style={styles.title}>Professor e séries</Text>
+              <Text style={styles.muted}>Séries prescritas, avaliações e recompensas.</Text>
+            </View>
+            <TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}>
+              <Text style={styles.guidanceToggleText}>{showGuidance ? "Ocultar" : "Abrir"}</Text>
+            </TouchableOpacity>
+          </View>
+          {showGuidance && (
+            <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />
+          )}
+        </>
       )}
     </View>
   );
@@ -868,4 +976,7 @@ const styles = StyleSheet.create({
   guidanceHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: "#26364A" },
   guidanceToggle: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 7 },
   guidanceToggleText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
+  kindChoice: { flexGrow: 1, flexBasis: 140, borderWidth: 1, borderColor: "#26364A", borderRadius: 10, padding: 12, gap: 3, backgroundColor: "#0B1728" },
+  kindChoiceActive: { borderColor: "#22D3EE", backgroundColor: "#164E63" },
+  kindChoiceText: { color: "#ECFEFF", fontWeight: "900", fontSize: 14 },
 });

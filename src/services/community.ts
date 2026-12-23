@@ -51,13 +51,22 @@ export interface PublicProfile {
   weeklyXpWeekKey?: string;
   streakDays?: number;
   inviteCode?: string;
+  /** Selo público ligado só pelo master ao aprovar o CREF. */
+  professorVerificado?: boolean;
 }
+
+export type GuildKind = "academia" | "comunidade";
 
 export interface GuildDoc extends Guild {
   ownerUid: string | null;
   photoURL: string | null;
   /** "pending" até o master confirmar que é uma academia de verdade. */
   verificationStatus: "pending" | "verified";
+  /**
+   * "academia" (com CNPJ, prescreve treino) ou "comunidade" (grupo sem CNPJ:
+   * só social/desafio, sem prescrição). Guildas antigas = academia.
+   */
+  kind: GuildKind;
 }
 
 export interface GuildMember {
@@ -150,6 +159,7 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
         weeklyXp: num(data.weeklyXp),
         weeklyXpWeekKey: str(data.weeklyXpWeekKey),
         streakDays: num(data.streakDays),
+        professorVerificado: data.professorVerificado === true,
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -158,7 +168,7 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
 // ---------- Guildas (academias) ----------
 
 function seedAsDoc(guild: Guild): GuildDoc {
-  return { ...guild, ownerUid: null, photoURL: null, verificationStatus: "verified" };
+  return { ...guild, ownerUid: null, photoURL: null, verificationStatus: "verified", kind: "academia" };
 }
 
 /** Cria os docs das guildas iniciais (só o master consegue, pelas regras). */
@@ -189,6 +199,7 @@ export async function loadGuilds(): Promise<GuildDoc[]> {
         ownerUid: typeof data.ownerUid === "string" ? data.ownerUid : null,
         photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
         verificationStatus: data.verificationStatus === "pending" ? "pending" : "verified",
+        kind: data.kind === "comunidade" ? "comunidade" : "academia",
       });
     });
   } catch (error) {
@@ -202,7 +213,8 @@ export async function createGuild(
   nome: string,
   regiao: string,
   descricao: string,
-  verified = false
+  verified = false,
+  kind: GuildKind = "academia"
 ): Promise<GuildDoc> {
   const guildId = `guilda-${ownerUid.slice(0, 6)}-${Date.now().toString(36)}`;
   const guild: GuildDoc = {
@@ -211,11 +223,13 @@ export async function createGuild(
     regiao,
     descricao: descricao.trim(),
     ativa: true,
-    categoria: "Academia",
+    categoria: kind === "comunidade" ? "Comunidade" : "Academia",
     ownerUid,
     photoURL: null,
+    kind,
     // Academia criada por usuário comum só vale depois que o master verifica.
-    verificationStatus: verified ? "verified" : "pending",
+    // Grupo da comunidade (sem CNPJ) já nasce liberado, mas sem prescrição.
+    verificationStatus: verified || kind === "comunidade" ? "verified" : "pending",
   };
   await setDoc(doc(db, "guilds", guildId), { ...guild, updatedAt: Date.now() });
   return guild;
