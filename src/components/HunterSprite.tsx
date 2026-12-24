@@ -22,28 +22,31 @@ const AURA_COLORS: Record<string, string> = {
   premium_dourada: "#F59E0B",
 };
 
-const RARITY_GLOW: Record<ItemRarity, { color: string; opacity: number; radius: number }> = {
-  comum: { color: "#9CA3AF", opacity: 0.25, radius: 4 },
-  raro: { color: "#38BDF8", opacity: 0.55, radius: 8 },
-  epico: { color: "#C084FC", opacity: 0.75, radius: 11 },
-  lendario: { color: "#F59E0B", opacity: 0.95, radius: 15 },
+/**
+ * Cor da peça por raridade: uma cópia da camada tingida (tintColor) por
+ * cima da arte original, com opacidade da raridade — a peça muda de cor
+ * sem perder o desenho. Comum quase nada, raro azul, épico roxo,
+ * lendário dourado, com brilho (shadow) crescente.
+ */
+const RARITY_TINT: Record<ItemRarity, { color: string; opacity: number; glow: number }> = {
+  comum: { color: "#9CA3AF", opacity: 0.12, glow: 0.2 },
+  raro: { color: "#38BDF8", opacity: 0.26, glow: 0.5 },
+  epico: { color: "#A855F7", opacity: 0.32, glow: 0.7 },
+  lendario: { color: "#F59E0B", opacity: 0.3, glow: 0.9 },
 };
 
 /**
- * Caçador em sprite ilustrado em camadas (padrão enviado por Marcelo):
- * moldura dourada oval atrás, aura colorida pulsando maior que o boneco,
- * capa atrás do corpo e peças equipadas vestindo a base — elmo, armadura,
- * calça/joelheiras/botas, brilho nas mãos e gema no peito, com brilho da
- * cor da raridade. Sem item no slot, a camada some e aparece a roupa base.
+ * Caçador vestível em camadas (componentes enviados por Marcelo, recorte
+ * limpo sem fundo): moldura dourada atrás, aura pulsando maior que o
+ * boneco, capa atrás do corpo e peças equipadas vestindo a base — elmo,
+ * armadura, calça/joelheiras/botas — cada uma na cor da raridade do item.
+ * Desequipar some com a peça e aparece a roupa base. Mãos acendem brilho
+ * nos punhos e acessório vira amuleto no peito, na cor da raridade.
  *
- * O sprite inteiro respira: sobe poucos px e expande de leve num ciclo
- * suave de ~2,4s, pés ancorados, sem girar e sem balançar pros lados.
- * A capa acompanha com movimento leve defasado.
- *
- * Posições conferidas por composição fora do app sobre palco 512×554:
- * base estreita ao centro, elmo inteiro sobre a cabeça (abertura do rosto
- * transparente na arte, olhos visíveis, sem recorte reto), armadura nos
- * ombros/cintura, calça estreitada da cintura aos pés e capa atrás.
+ * Respira de leve (sobe poucos px e expande, pés ancorados, sem girar);
+ * capa acompanha defasada. Posições/tints conferidos por composição
+ * visual fora do app (nada equipado, elmo lendário + calça épica, tudo
+ * equipado) sobre o palco 512×554.
  */
 export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; size?: number }) {
   const breath = useRef(new Animated.Value(0)).current;
@@ -81,59 +84,76 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
   const showArmor = Boolean(torso) || Boolean(player.equippedCosmetics?.armadura);
   const armorRarity: ItemRarity = torso?.raridade ?? "epico";
 
-  // Palco na proporção da moldura (512×554).
   const stageW = size * 1.55;
   const stageH = stageW * (554 / 512);
   const x = (fraction: number) => stageW * fraction;
   const y = (fraction: number) => stageH * fraction;
 
-  const glow = (raridade: ItemRarity) => {
-    const g = RARITY_GLOW[raridade];
-    return {
-      shadowColor: g.color,
-      shadowOpacity: g.opacity,
-      shadowRadius: (g.radius / 512) * stageW,
-      shadowOffset: { width: 0, height: 0 },
-    };
-  };
-
-  // Respiração: sobe poucos px e expande de leve, pés ancorados.
   const breathY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, -stageH * 0.008] });
   const breathScaleY = breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.012] });
   const breathScaleX = breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.006] });
-  // Capa defasada: desce de leve enquanto o corpo sobe.
   const capeY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, stageH * 0.006] });
   const capeScaleY = breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.008] });
 
-  const layer = (
+  /** Camada vestível + cópia tingida na cor da raridade por cima. */
+  const piece = (
     source: string,
     left: number,
     top: number,
     width: number,
     aspect: number,
-    extra?: object
-  ) => (
-    <Image
-      source={{ uri: source }}
-      resizeMode="contain"
-      style={[
-        styles.layer,
-        { left: x(left), top: y(top), width: x(width), height: x(width) * aspect },
-        extra,
-      ]}
-    />
-  );
+    raridade?: ItemRarity,
+    tintScale = 1
+  ) => {
+    const box = {
+      left: x(left / 512),
+      top: y(top / 554),
+      width: x(width / 512),
+      height: x(width / 512) * aspect,
+    };
+    const tint = raridade ? RARITY_TINT[raridade] : null;
+    return (
+      <React.Fragment key={`${left}-${top}-${width}`}>
+        <Image
+          source={{ uri: source }}
+          resizeMode="contain"
+          style={[
+            styles.layer,
+            box,
+            tint
+              ? {
+                  shadowColor: tint.color,
+                  shadowOpacity: tint.glow,
+                  shadowRadius: x(0.022),
+                  shadowOffset: { width: 0, height: 0 },
+                }
+              : null,
+          ]}
+        />
+        {tint ? (
+          <Image
+            source={{ uri: source }}
+            resizeMode="contain"
+            style={[
+              styles.layer,
+              box,
+              { tintColor: tint.color, opacity: tint.opacity * tintScale },
+            ]}
+          />
+        ) : null}
+      </React.Fragment>
+    );
+  };
 
   return (
     <View style={[styles.stage, { width: stageW, height: stageH }]}>
-      {/* Moldura dourada oval atrás de tudo */}
       <Image
         source={{ uri: spriteFrame }}
         resizeMode="contain"
         style={[styles.layer, { left: 0, top: 0, width: stageW, height: stageH }]}
       />
 
-      {/* Aura colorida maior que o boneco, pulsando, sem girar */}
+      {/* Aura maior que o boneco, pulsando, sem girar */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -155,40 +175,28 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
         ]}
       />
 
-      {/* Capa atrás do corpo, movimento leve defasado da respiração */}
+      {/* Capa atrás do corpo (com o torso), defasada da respiração */}
       {showArmor ? (
         <Animated.View
           pointerEvents="none"
-          style={[
-            styles.fill,
-            { transform: [{ translateY: capeY }, { scaleY: capeScaleY }] },
-          ]}
+          style={[styles.fill, { transform: [{ translateY: capeY }, { scaleY: capeScaleY }] }]}
         >
-          {layer(spriteCape, 96 / 512, 132 / 554, 320 / 512, 640 / 503, glow(armorRarity))}
+          {piece(spriteCape, 96, 132, 320, 640 / 503, armorRarity, 0.5)}
         </Animated.View>
       ) : null}
 
-      {/* Corpo + peças equipadas, respirando junto */}
+      {/* Corpo + peças equipadas respirando junto */}
       <Animated.View
         pointerEvents="none"
         style={[
           styles.fill,
-          {
-            transform: [
-              { translateY: breathY },
-              { scaleY: breathScaleY },
-              { scaleX: breathScaleX },
-            ],
-          },
+          { transform: [{ translateY: breathY }, { scaleY: breathScaleY }, { scaleX: breathScaleX }] },
         ]}
       >
-        {layer(spriteBase, 161 / 512, 55 / 554, 190 / 512, 640 / 254)}
-        {legs ? layer(spriteLegs, 176 / 512, 283 / 554, 160 / 512, 640 / 406, glow(legs.raridade)) : null}
-        {showArmor
-          ? layer(spriteArmor, 152 / 512, 140 / 554, 208 / 512, 640 / 566, glow(armorRarity))
-          : null}
+        {piece(spriteBase, 161, 55, 190, 640 / 254)}
+        {legs ? piece(spriteLegs, 178, 283, 156, 640 / 406, legs.raridade) : null}
+        {showArmor ? piece(spriteArmor, 155, 140, 202, 640 / 566, armorRarity) : null}
 
-        {/* Brilho da raridade nos punhos (slot mãos) */}
         {hands
           ? [0.352, 0.648].map((cx) => (
               <View
@@ -201,10 +209,10 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
                     borderRadius: x(0.06) / 2,
                     left: x(cx - 0.03),
                     top: y(0.628),
-                    borderColor: RARITY_GLOW[hands.raridade].color,
-                    backgroundColor: `${RARITY_GLOW[hands.raridade].color}33`,
-                    shadowColor: RARITY_GLOW[hands.raridade].color,
-                    shadowOpacity: RARITY_GLOW[hands.raridade].opacity,
+                    borderColor: RARITY_TINT[hands.raridade].color,
+                    backgroundColor: `${RARITY_TINT[hands.raridade].color}33`,
+                    shadowColor: RARITY_TINT[hands.raridade].color,
+                    shadowOpacity: RARITY_TINT[hands.raridade].glow,
                     shadowRadius: x(0.03),
                   },
                 ]}
@@ -212,7 +220,6 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
             ))
           : null}
 
-        {/* Amuleto do acessório: corrente dourada + gema da raridade */}
         {accessory ? (
           <Svg
             pointerEvents="none"
@@ -223,7 +230,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
             <Line x1={274} y1={168} x2={256} y2={196} stroke="#FBBF24" strokeWidth={3} strokeLinecap="round" />
             <Polygon
               points="256,195 266,208 256,223 246,208"
-              fill={RARITY_GLOW[accessory.raridade].color}
+              fill={RARITY_TINT[accessory.raridade].color}
               stroke="rgba(255,255,255,0.9)"
               strokeWidth={2}
             />
@@ -231,10 +238,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           </Svg>
         ) : null}
 
-        {/* Elmo inteiro sobre a cabeça, rosto visível pela abertura da arte */}
-        {head
-          ? layer(spriteHelmet, 185 / 512, 6 / 554, 142 / 512, 640 / 446, glow(head.raridade))
-          : null}
+        {head ? piece(spriteHelmet, 189, 8, 134, 640 / 446, head.raridade) : null}
       </Animated.View>
     </View>
   );
@@ -267,13 +271,6 @@ const styles = StyleSheet.create({
   fistGlow: {
     position: "absolute",
     borderWidth: 2,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  gem: {
-    position: "absolute",
-    transform: [{ rotate: "45deg" }],
-    borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.85)",
     shadowOffset: { width: 0, height: 0 },
   },
 });
