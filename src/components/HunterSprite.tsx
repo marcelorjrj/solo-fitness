@@ -181,7 +181,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           pointerEvents="none"
           style={[styles.fill, { transform: [{ translateY: capeY }, { scaleY: capeScaleY }] }]}
         >
-          {piece(spriteCape, 96, 132, 320, 640 / 503, armorRarity, 0.5)}
+          {piece(spriteCape, 100, 138, 312, 640 / 503, armorRarity, 0.5)}
         </Animated.View>
       ) : null}
 
@@ -194,8 +194,8 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
         ]}
       >
         {piece(spriteBase, 161, 55, 190, 640 / 254)}
-        {legs ? piece(spriteLegs, 178, 283, 156, 640 / 406, legs.raridade) : null}
-        {showArmor ? piece(spriteArmor, 155, 140, 202, 640 / 566, armorRarity) : null}
+        {legs ? piece(spriteLegs, 171, 278, 170, 640 / 406, legs.raridade) : null}
+        {showArmor ? piece(spriteArmor, 161, 145, 190, 640 / 566, armorRarity) : null}
 
         {hands
           ? [0.352, 0.648].map((cx) => (
@@ -238,7 +238,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           </Svg>
         ) : null}
 
-        {head ? piece(spriteHelmet, 189, 8, 134, 640 / 446, head.raridade) : null}
+        {head ? piece(spriteHelmet, 200, 18, 112, 640 / 446, head.raridade) : null}
       </Animated.View>
     </View>
   );
