@@ -14,6 +14,7 @@ import {
   saveFreeWorkoutTemplate,
   WorkoutDraft,
 } from "../services/freeWorkout";
+import { ActivityInput } from "../services/activities";
 
 interface Props {
   player: PlayerRPGState;
@@ -24,6 +25,7 @@ interface Props {
       leveledUp: boolean;
       aviso?: string;
       share?: { title: string; subtitle: string; stats: Array<{ label: string; value: string }> };
+      activity?: ActivityInput;
     }
   ) => Promise<void> | void;
 }
@@ -109,6 +111,12 @@ export function FreeWorkoutPanel({ player, onUpdatePlayer }: Props) {
             { label: "XP ganho", value: `+${result.xpEarned}` },
             { label: "Nível", value: String(result.state.nivel) },
           ],
+        },
+        activity: {
+          tipo: "treino",
+          titulo: result.session.name || "Treino livre",
+          detalhe: `${result.session.exercises.length} exercícios • ${result.session.exercises.reduce((total, exercise) => total + exercise.sets.filter((set) => set.completed).length, 0)} séries`,
+          xp: result.xpEarned,
         },
       });
       setDraft(null); setSelectedIds([]); setMode("historico");

@@ -38,6 +38,7 @@ import {
   updatePublicProfile,
 } from "../services/community";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import { ProfileActivityModal, ProfileSummary } from "./ProfileActivityModal";
 import {
   grantPremium,
   isPremiumActive,
@@ -64,6 +65,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [myPhoto, setMyPhoto] = useState("");
   const [chatWith, setChatWith] = useState<PublicProfile | null>(null);
   const [expandedPersonUid, setExpandedPersonUid] = useState<string | null>(null);
+  const [selectedProfile, setSelectedProfile] = useState<ProfileSummary | null>(null);
   const chatScrollRef = useRef<any>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -331,6 +333,20 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             const receivedRequest = link?.status === "pending" && link.requestedBy !== uid;
             return (
               <View key={person.uid} style={styles.personRow}>
+                <TouchableOpacity
+                  style={styles.personTap}
+                  onPress={() =>
+                    setSelectedProfile({
+                      uid: person.uid,
+                      displayName: person.displayName,
+                      photoURL: person.photoURL,
+                      nivel: person.nivel,
+                      regiao: person.regiao,
+                      professorVerificado: person.professorVerificado === true,
+                      premium: master && isPremiumActive(premiumGrants.find((entry) => entry.uid === person.uid)),
+                    })
+                  }
+                >
                 {person.photoURL ? (
                   <Image source={{ uri: person.photoURL }} style={styles.avatarSmall} />
                 ) : (
@@ -352,6 +368,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       : ""}
                   </Text>
                 </View>
+                </TouchableOpacity>
                 <View style={styles.actions}>
                   {!link && (
                     <TouchableOpacity style={styles.smallButton} disabled={saving} onPress={() => void run(() => requestConnection(uid, person.uid), `Pedido enviado para ${person.displayName}.`)}>
@@ -527,6 +544,8 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           <Text style={styles.muted}>Ninguém mais por aqui ainda. Quando outra pessoa entrar no app, ela aparece nesta lista.</Text>
         )}
       </View>
+
+      <ProfileActivityModal profile={selectedProfile} onClose={() => setSelectedProfile(null)} />
 
       {chatWith && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setChatWith(null)}>
@@ -782,6 +801,7 @@ const styles = StyleSheet.create({
   ghostButton: { paddingHorizontal: 8, paddingVertical: 7 },
   ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
   disabled: { opacity: 0.5 },
+  personTap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
   avatar: { width: 72, height: 72, borderRadius: 36 },
   avatarSmall: { width: 42, height: 42, borderRadius: 21 },
   avatarFallback: { backgroundColor: "#164E63", alignItems: "center", justifyContent: "center" },

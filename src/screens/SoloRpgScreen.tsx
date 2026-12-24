@@ -16,6 +16,8 @@ import { FreeWorkoutPanel } from "../components/FreeWorkoutPanel";
 import { RunningPanel } from "../components/RunningPanel";
 import { GuildPanel } from "../components/GuildPanel";
 import { PeoplePanel } from "../components/PeoplePanel";
+import { FeedPanel } from "../components/FeedPanel";
+import { ActivityInput, recordActivity } from "../services/activities";
 import { DuelPanel } from "../components/DuelPanel";
 import { InstallAppButton } from "../components/InstallAppButton";
 import { PremiumPanel } from "../components/PremiumPanel";
@@ -57,7 +59,7 @@ function getFirebaseErrorMessage(error: unknown): string {
 }
 
 type ActiveTab = "inicio" | "treinar" | "guilda" | "inventario" | "pessoas";
-type PeopleMode = "pessoas" | "ranking";
+type PeopleMode = "feed" | "pessoas" | "ranking";
 type TrainMode = "missoes" | "livre" | "corrida";
 
 interface TabTheme { accent: string; deep: string; glow: string; activeBg: string; border: string }
@@ -100,7 +102,7 @@ export function SoloRpgScreen() {
   const [cloudStatus, setCloudStatus] = useState<"saved" | "saving" | "offline">("saved");
   const [activeTab, setActiveTab] = useState<ActiveTab>("inicio");
   const [trainMode, setTrainMode] = useState<TrainMode>("missoes");
-  const [peopleMode, setPeopleMode] = useState<PeopleMode>("pessoas");
+  const [peopleMode, setPeopleMode] = useState<PeopleMode>("feed");
   const [showAttributes, setShowAttributes] = useState(false);
   const xpAnim = useRef(new Animated.Value(0)).current;
   const heroAura = useRef(new Animated.Value(0)).current;
@@ -256,6 +258,14 @@ export function SoloRpgScreen() {
     if (!reconciled.changed) return;
     const banner = reconciled.notices.length ? reconciled.notices.join(" | ") : undefined;
     await persistLocallyAndToCloud(reconciled.state, currentUser, banner);
+    if (reconciled.notices.some((notice) => notice.includes("aprovado"))) {
+      recordActivity(currentUser.uid, currentUser.displayName, {
+        tipo: "treino",
+        titulo: "Treino aprovado pelo professor",
+        detalhe: reconciled.notices.find((notice) => notice.includes("aprovado")) || "",
+        verificado: true,
+      });
+    }
     if (reconciled.droppedItems.length > 0) {
       const latestDrop = reconciled.droppedItems[reconciled.droppedItems.length - 1];
       setRecentDrop({ item: latestDrop, sourceLabel: "Item ganho na avaliação aprovada do professor" });
@@ -435,6 +445,7 @@ export function SoloRpgScreen() {
       leveledUp: boolean;
       aviso?: string;
       share?: { title: string; subtitle: string; stats: ShareStat[] };
+      activity?: ActivityInput;
     }
   ) => {
     let message = feedback.aviso || "Missão concluída e progresso atualizado.";
@@ -466,6 +477,9 @@ export function SoloRpgScreen() {
       }));
     }
     await persistLocallyAndToCloud(nextState, user, message);
+    if (user && feedback.activity) {
+      recordActivity(user.uid, user.displayName, feedback.activity);
+    }
   }, [persistLocallyAndToCloud, user, buildMoment, dropMoment]);
   const handleInventoryUpdate = useCallback(async (nextState: PlayerRPGState, feedback?: string) => {
     await persistLocallyAndToCloud(nextState, user, feedback);
@@ -518,6 +532,14 @@ export function SoloRpgScreen() {
         ],
       }));
       await persistLocallyAndToCloud(result.state, user, `Corrida salva: ${result.session.distanceKm.toFixed(2)} km • +${result.xpEarned} XP • ${runNames}${result.leveledUp ? " • NÍVEL AUMENTADO!" : ""}`);
+      if (user) {
+        recordActivity(user.uid, user.displayName, {
+          tipo: "corrida",
+          titulo: `Corrida de ${result.session.distanceKm.toFixed(2).replace(".", ",")} km`,
+          detalhe: `Ritmo ${paceMinutes}:${String(paceSeconds).padStart(2, "0")}/km • Tempo ${durationMinutes}:${String(durationSeconds).padStart(2, "0")}`,
+          xp: result.xpEarned,
+        });
+      }
     }
     return result;
   }, [persistLocallyAndToCloud, user, buildMoment]);
@@ -865,8 +887,9 @@ export function SoloRpgScreen() {
             <View style={styles.segmentRow}>
               {(
                 [
-                  { key: "pessoas", label: "Pessoas", hint: "Amigos e mensagens" },
-                  { key: "ranking", label: "Ranking", hint: "Caçadores da região" },
+                  { key: "feed", label: "📣 Feed", hint: "Treinos da galera" },
+                  { key: "pessoas", label: "👥 Pessoas", hint: "Amigos e mensagens" },
+                  { key: "ranking", label: "🏆 Ranking", hint: "Caçadores da região" },
                 ] as const
               ).map((mode) => {
                 const selected = peopleMode === mode.key;
@@ -878,7 +901,9 @@ export function SoloRpgScreen() {
                 );
               })}
             </View>
-            {peopleMode === "pessoas" ? (
+            {peopleMode === "feed" ? (
+              <FeedPanel uid={user.uid} displayName={displayName} />
+            ) : peopleMode === "pessoas" ? (
               <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />
             ) : (
               <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />

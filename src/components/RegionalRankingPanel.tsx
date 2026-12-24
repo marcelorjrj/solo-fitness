@@ -13,10 +13,13 @@ import {
   acceptConnection,
   Connection,
   loadConnections,
+  loadPublicProfiles,
   pairIdFor,
+  PublicProfile,
   removeConnection,
   requestConnection,
 } from "../services/community";
+import { ProfileActivityModal, ProfileSummary } from "./ProfileActivityModal";
 
 interface RegionalRankingPanelProps {
   uid: string;
@@ -39,6 +42,8 @@ export function RegionalRankingPanel({
   const [connections, setConnections] = useState<Connection[]>([]);
   const [friendBusy, setFriendBusy] = useState<string | null>(null);
   const [friendNotice, setFriendNotice] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState<ProfileSummary | null>(null);
   const requestId = useRef(0);
 
   const carregarRanking = useCallback(async () => {
@@ -56,11 +61,13 @@ export function RegionalRankingPanel({
         console.warn("[RegionalRankingPanel] Não foi possível sincronizar o jogador:", syncError);
       }
 
-      const [lista, links] = await Promise.all([
+      const [lista, links, publicProfiles] = await Promise.all([
         fetchRegionalRanking(player.regiao),
         loadConnections(uid).catch(() => [] as Connection[]),
+        loadPublicProfiles().catch(() => [] as PublicProfile[]),
       ]);
       setConnections(links);
+      setProfiles(publicProfiles);
       if (currentRequestId !== requestId.current) return;
       setEntries(lista);
     } catch (error: unknown) {
@@ -111,6 +118,65 @@ export function RegionalRankingPanel({
     } finally {
       setFriendBusy(null);
     }
+  };
+
+  const friendControl = (item: RankingEntry, name: string) => {
+    if (item.uid === uid) return null;
+    const link = connections.find((entry) => entry.pairId === pairIdFor(uid, item.uid));
+    const busy = friendBusy === item.uid;
+    if (!link) {
+      return (
+        <TouchableOpacity
+          style={styles.friendBtn}
+          disabled={busy}
+          onPress={() => void friendAction(item.uid, name, () => requestConnection(uid, item.uid), `Pedido de amizade enviado para ${name}.`)}
+        >
+          <Text style={styles.friendBtnText}>{busy ? "Enviando…" : "Adicionar"}</Text>
+        </TouchableOpacity>
+      );
+    }
+    if (link.status === "accepted") return <Text style={styles.friendState}>✅ Amigos</Text>;
+    if (link.requestedBy === uid) {
+      return (
+        <TouchableOpacity
+          style={styles.friendGhost}
+          disabled={busy}
+          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido cancelado.")}
+        >
+          <Text style={styles.friendGhostText}>Cancelar pedido</Text>
+        </TouchableOpacity>
+      );
+    }
+    return (
+      <View style={styles.friendRow}>
+        <TouchableOpacity
+          style={styles.friendBtn}
+          disabled={busy}
+          onPress={() => void friendAction(item.uid, name, () => acceptConnection(link.pairId), `Você e ${name} agora são amigos.`)}
+        >
+          <Text style={styles.friendBtnText}>Aceitar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.friendGhost}
+          disabled={busy}
+          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido recusado.")}
+        >
+          <Text style={styles.friendGhostText}>Recusar</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  const openProfile = (item: RankingEntry) => {
+    const pub = profiles.find((entry) => entry.uid === item.uid);
+    setSelectedProfile({
+      uid: item.uid,
+      displayName: pub?.displayName || item.nomeExibicao || item.nome,
+      photoURL: pub?.photoURL ?? null,
+      nivel: item.nivel,
+      regiao: item.regiao,
+      professorVerificado: pub?.professorVerificado === true,
+    });
   };
 
   return (
@@ -181,73 +247,45 @@ export function RegionalRankingPanel({
             const name = item.nomeExibicao || item.nome;
             return (
               <View key={item.uid} style={[styles.rowCard, ehVoce && styles.rowCardMe]}>
-                <View style={styles.rowLeft}>
+                <TouchableOpacity style={styles.rowLeft} onPress={() => openProfile(item)}>
                   <Text style={styles.posText}>#{idx + 1}</Text>
                   <View style={styles.nameBox}>
                     <Text style={styles.nameText} numberOfLines={1}>{name} {ehVoce ? "(Você)" : ""}</Text>
                     <Text style={styles.metaSub}>{item.rankTitle || getHunterRankTitle(item.nivel)} • Poder {item.poderTotal || 0}</Text>
+                    <Text style={styles.tapHint}>Toque para ver os últimos treinos ›</Text>
                   </View>
-                </View>
+                </TouchableOpacity>
                 <View style={styles.rowRight}>
                   <Text style={styles.lvlText}>NV. {item.nivel}</Text>
                   <Text style={styles.xpText}>{item.xp} XP</Text>
-                  {!ehVoce && (() => {
-                    const link = connections.find((entry) => entry.pairId === pairIdFor(uid, item.uid));
-                    const busy = friendBusy === item.uid;
-                    if (!link) {
-                      return (
-                        <TouchableOpacity
-                          style={styles.friendBtn}
-                          disabled={busy}
-                          onPress={() => void friendAction(item.uid, name, () => requestConnection(uid, item.uid), `Pedido de amizade enviado para ${name}.`)}
-                        >
-                          <Text style={styles.friendBtnText}>{busy ? "Enviando…" : "Adicionar"}</Text>
-                        </TouchableOpacity>
-                      );
-                    }
-                    if (link.status === "accepted") return <Text style={styles.friendState}>Amigos</Text>;
-                    if (link.requestedBy === uid) {
-                      return (
-                        <TouchableOpacity
-                          style={styles.friendGhost}
-                          disabled={busy}
-                          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido cancelado.")}
-                        >
-                          <Text style={styles.friendGhostText}>Cancelar pedido</Text>
-                        </TouchableOpacity>
-                      );
-                    }
-                    return (
-                      <View style={styles.friendRow}>
-                        <TouchableOpacity
-                          style={styles.friendBtn}
-                          disabled={busy}
-                          onPress={() => void friendAction(item.uid, name, () => acceptConnection(link.pairId), `Você e ${name} agora são amigos.`)}
-                        >
-                          <Text style={styles.friendBtnText}>Aceitar</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.friendGhost}
-                          disabled={busy}
-                          onPress={() => void friendAction(item.uid, name, () => removeConnection(link.pairId), "Pedido recusado.")}
-                        >
-                          <Text style={styles.friendGhostText}>Recusar</Text>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })()}
+                  {friendControl(item, name)}
                 </View>
               </View>
             );
           })}
         </View>
       )}
+      <ProfileActivityModal
+        profile={selectedProfile}
+        onClose={() => setSelectedProfile(null)}
+        footer={
+          selectedProfile && selectedProfile.uid !== uid ? (
+            <View style={styles.modalFooter}>
+              {friendControl(
+                entries.find((entry) => entry.uid === selectedProfile.uid) ??
+                  ({ uid: selectedProfile.uid } as RankingEntry),
+                selectedProfile.displayName
+              )}
+            </View>
+          ) : undefined
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: "#111827", borderColor: "#374151", borderWidth: 1, borderRadius: 10, padding: 12, gap: 10 },
+  container: { backgroundColor: "rgba(6,40,28,0.72)", borderColor: "rgba(52,211,153,0.45)", borderWidth: 1, borderRadius: 10, padding: 12, gap: 10 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
   refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
@@ -277,4 +315,6 @@ const styles = StyleSheet.create({
   friendGhost: { paddingHorizontal: 6, paddingVertical: 6, marginTop: 6 },
   friendGhostText: { color: "#94A3B8", fontSize: 11, fontWeight: "700" },
   friendState: { color: "#34D399", fontSize: 11, fontWeight: "800", marginTop: 6 },
+  tapHint: { color: "#6EE7B7", fontSize: 11, fontWeight: "700", marginTop: 2 },
+  modalFooter: { alignItems: "flex-start" },
 });

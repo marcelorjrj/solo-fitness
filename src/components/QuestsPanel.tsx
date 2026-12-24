@@ -10,6 +10,7 @@ import {
   RPGItem,
 } from "../services/rpgSystem";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import { ActivityInput } from "../services/activities";
 import {
   completeExtraDailyMission,
   PlayerWithExtraMission,
@@ -26,6 +27,7 @@ interface QuestsPanelProps {
       leveledUp: boolean;
       aviso?: string;
       share?: { title: string; subtitle: string; stats: Array<{ label: string; value: string }> };
+      activity?: ActivityInput;
     }
   ) => void;
   onShareCompleted?: (share: {
@@ -171,6 +173,13 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
           { label: "Nível", value: String(nextState.nivel) },
         ],
       },
+      activity: {
+        tipo: "missao",
+        titulo: quest.titulo,
+        detalhe: informado ? `${quest.metaTexto} • Fez: ${informado}` : quest.metaTexto,
+        xp: xpAwarded,
+        verificado: proof,
+      },
     });
   }
 
@@ -188,6 +197,14 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
               { label: "XP ganho", value: `+${extraMission.xpReward}` },
               { label: "Nível", value: String(result.state.nivel) },
             ],
+          }
+        : undefined,
+      activity: extraMission
+        ? {
+            tipo: "missao_extra",
+            titulo: extraMission.titulo,
+            detalhe: extraMission.metaTexto,
+            xp: extraMission.xpReward,
           }
         : undefined,
     });
