@@ -105,15 +105,6 @@ export function SoloRpgScreen() {
   const [peopleMode, setPeopleMode] = useState<PeopleMode>("feed");
   const [showAttributes, setShowAttributes] = useState(false);
   const xpAnim = useRef(new Animated.Value(0)).current;
-  const heroAura = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(heroAura, { toValue: 1, duration: 1100, useNativeDriver: true }),
-      Animated.timing(heroAura, { toValue: 0, duration: 1100, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [heroAura]);
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
@@ -700,8 +691,8 @@ export function SoloRpgScreen() {
           )}
           <View style={styles.heroCard}>
             <View style={styles.heroAuraWrap}>
-              <Animated.View style={[styles.heroAura, { transform: [{ scale: heroAura.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] }) }], opacity: heroAura.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }]} />
-              <HunterSprite player={player} size={112} />
+              {/* Aura maior que o boneco, desenhada dentro do HunterSprite. */}
+              <HunterSprite player={player} size={104} />
             </View>
             <View style={styles.heroInfo}>
               <Text style={styles.heroRank}>{rankTitle.toUpperCase()} • CAÇADOR</Text>
@@ -946,8 +937,7 @@ const styles = StyleSheet.create({
   systemTagRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   premiumPill: { backgroundColor: "#F59E0B", color: "#1C1005", fontSize: 11, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
   heroCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "rgba(14,60,100,0.45)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 14, shadowColor: "#0EA5E9", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
-  heroAuraWrap: { width: 118, height: 166, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  heroAura: { position: "absolute", width: 124, height: 124, borderRadius: 62, backgroundColor: "rgba(34,211,238,0.20)", borderWidth: 2, borderColor: "rgba(56,189,248,0.65)" },
+  heroAuraWrap: { width: 156, height: 180, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   heroInfo: { flex: 1, minWidth: 0, gap: 4 },
   heroRank: { color: "#FBBF24", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
   heroLevel: { color: "#FFFFFF", fontSize: 30, fontWeight: "900", lineHeight: 34 },

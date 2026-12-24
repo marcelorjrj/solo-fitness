@@ -47,26 +47,18 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> =
 export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: PlayerAvatarProps) {
   const [customOpen, setCustomOpen] = useState(false);
   const breath = useRef(new Animated.Value(0)).current;
-  const auraPulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loops = [
       Animated.loop(Animated.sequence([
         Animated.timing(breath, { toValue: 1, duration: 1400, useNativeDriver: true }),
         Animated.timing(breath, { toValue: 0, duration: 1400, useNativeDriver: true }),
       ])),
-      Animated.loop(Animated.sequence([
-        Animated.timing(auraPulse, { toValue: 1, duration: 1100, useNativeDriver: true }),
-        Animated.timing(auraPulse, { toValue: 0, duration: 1100, useNativeDriver: true }),
-      ])),
     ];
     loops.forEach((loop) => loop.start());
     return () => loops.forEach((loop) => loop.stop());
-  }, [breath, auraPulse]);
+  }, [breath]);
   const breathY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
-  const auraScale = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
-  const auraOpacity = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
   const statsEfetivos = getTotalEffectiveStats(player);
-  const auraObj = AURAS.find((a) => a.id === player.aparencia.aura) ?? AURAS[0];
 
   const itemCabeca = player.equipados.cabeca;
   const itemTorso = player.equipados.torso;
@@ -112,17 +104,7 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
       <Text style={styles.title}>AVATAR DO CAÇADOR{player.titulo ? ` • ${player.titulo}` : ""}</Text>
 
       <View style={styles.avatarStage}>
-        <Animated.View
-          style={[
-            styles.auraGlow,
-            {
-              backgroundColor: auraObj.id !== "nenhuma" ? `${auraObj.cor}33` : "rgba(56,189,248,0.14)",
-              borderColor: auraObj.id !== "nenhuma" ? auraObj.cor : "rgba(56,189,248,0.35)",
-              transform: [{ scale: auraScale }],
-              opacity: auraOpacity,
-            },
-          ]}
-        />
+        {/* A aura (maior que o boneco) é desenhada dentro do HunterSprite. */}
         <Animated.View style={{ transform: [{ translateY: breathY }] }}>
           <HunterSprite player={player} size={190} />
         </Animated.View>
@@ -191,7 +173,7 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
             ))}
           </View>
 
-          <Text style={styles.subLabel}>Brilho do cabelo</Text>
+          <Text style={styles.subLabel}>Cor do cabelo</Text>
           <View style={styles.swatchesRow}>
             {CORES_CABELO.map((cor) => (
               <TouchableOpacity
@@ -243,8 +225,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 292 },
-  auraGlow: { position: "absolute", width: 232, height: 232, borderRadius: 116, borderWidth: 2 },
+  avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 330 },
   auraRing: {
     width: 128,
     height: 152,
