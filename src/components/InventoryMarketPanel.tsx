@@ -156,10 +156,10 @@ export function InventoryMarketPanel({ player, isPremium = false, onUpdatePlayer
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#111827",
-    borderColor: "#374151",
+    backgroundColor: "rgba(60,40,4,0.55)",
+    borderColor: "rgba(251,191,36,0.45)",
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 16,
     padding: 12,
     gap: 10,
   },

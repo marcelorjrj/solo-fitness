@@ -229,10 +229,10 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#111827",
-    borderColor: "#374151",
+    backgroundColor: "rgba(10,35,66,0.62)",
+    borderColor: "rgba(56,189,248,0.45)",
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 18,
     padding: 12,
     gap: 10,
   },

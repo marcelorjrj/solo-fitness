@@ -956,7 +956,7 @@ const styles = StyleSheet.create({
   manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6 },
   manageText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
   disabled: { opacity: 0.5 },
-  card: { gap: 10, padding: 14, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10 },
+  card: { gap: 10, padding: 14, backgroundColor: "rgba(46,16,80,0.55)", borderWidth: 1, borderColor: "rgba(192,132,252,0.45)", borderRadius: 16 },
   cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
   input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
   memberRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },

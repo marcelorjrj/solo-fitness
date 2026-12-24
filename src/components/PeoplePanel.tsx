@@ -767,7 +767,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
 const styles = StyleSheet.create({
   container: { gap: 12, paddingBottom: 24 },
   center: { padding: 24, alignItems: "center", gap: 12 },
-  card: { gap: 10, padding: 14, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10 },
+  card: { gap: 10, padding: 14, backgroundColor: "rgba(6,50,36,0.55)", borderWidth: 1, borderColor: "rgba(52,211,153,0.45)", borderRadius: 16 },
   cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
   body: { color: "#E2E8F0", fontSize: 14 },
   muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 },
