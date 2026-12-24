@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Animated, View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import React, { useState } from "react";
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import {
   EquipmentSlot,
   getTotalEffectiveStats,
@@ -16,8 +16,6 @@ interface PlayerAvatarProps {
   isPremium?: boolean;
 }
 
-const CORES_PELE = ["#F1C27D", "#E0AC69", "#C68642", "#8D5524", "#5C3818"];
-const CORES_CABELO = ["#111827", "#78350F", "#D97706", "#E5E7EB", "#7C3AED"];
 const AURAS = [
   { id: "nenhuma", label: "Sem Aura", cor: "transparent" },
   { id: "azul_sistema", label: "Azul Sistema", cor: "#38BDF8" },
@@ -46,18 +44,6 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> =
 
 export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: PlayerAvatarProps) {
   const [customOpen, setCustomOpen] = useState(false);
-  const breath = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loops = [
-      Animated.loop(Animated.sequence([
-        Animated.timing(breath, { toValue: 1, duration: 1400, useNativeDriver: true }),
-        Animated.timing(breath, { toValue: 0, duration: 1400, useNativeDriver: true }),
-      ])),
-    ];
-    loops.forEach((loop) => loop.start());
-    return () => loops.forEach((loop) => loop.stop());
-  }, [breath]);
-  const breathY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
   const statsEfetivos = getTotalEffectiveStats(player);
 
   const itemCabeca = player.equipados.cabeca;
@@ -104,10 +90,8 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
       <Text style={styles.title}>AVATAR DO CAÇADOR{player.titulo ? ` • ${player.titulo}` : ""}</Text>
 
       <View style={styles.avatarStage}>
-        {/* A aura (maior que o boneco) é desenhada dentro do HunterSprite. */}
-        <Animated.View style={{ transform: [{ translateY: breathY }] }}>
-          <HunterSprite player={player} size={190} />
-        </Animated.View>
+        {/* Moldura, aura maior que o boneco e respiração vivem no HunterSprite. */}
+        <HunterSprite player={player} size={190} />
       </View>
 
       {/* Status Totais (Base + Equipamentos) */}
@@ -137,57 +121,6 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
         <View style={styles.customBox}>
           <Text style={styles.customTitle}>PERSONALIZAR APARÊNCIA</Text>
 
-          <Text style={styles.subLabel}>Sexo do avatar</Text>
-          <View style={styles.auraRow}>
-            {(
-              [
-                { id: "masculino", label: "♂ Masculino" },
-                { id: "feminino", label: "♀ Feminino" },
-              ] as const
-            ).map((option) => {
-              const ativo = (player.aparencia.sexo ?? "masculino") === option.id;
-              return (
-                <TouchableOpacity
-                  key={option.id}
-                  style={[styles.auraBtn, ativo && styles.auraBtnActive]}
-                  onPress={() => onChangeAppearance({ ...player.aparencia, sexo: option.id })}
-                >
-                  <Text style={styles.auraBtnText}>{option.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <Text style={styles.subLabel}>Tom de Pele</Text>
-          <View style={styles.swatchesRow}>
-            {CORES_PELE.map((cor) => (
-              <TouchableOpacity
-                key={cor}
-                style={[
-                  styles.swatch,
-                  { backgroundColor: cor },
-                  player.aparencia.corPele === cor && styles.swatchActive,
-                ]}
-                onPress={() => onChangeAppearance({ ...player.aparencia, corPele: cor })}
-              />
-            ))}
-          </View>
-
-          <Text style={styles.subLabel}>Cor do cabelo</Text>
-          <View style={styles.swatchesRow}>
-            {CORES_CABELO.map((cor) => (
-              <TouchableOpacity
-                key={cor}
-                style={[
-                  styles.swatch,
-                  { backgroundColor: cor },
-                  player.aparencia.cabelo === cor && styles.swatchActive,
-                ]}
-                onPress={() => onChangeAppearance({ ...player.aparencia, cabelo: cor })}
-              />
-            ))}
-          </View>
-
           <Text style={styles.subLabel}>Aura</Text>
           <View style={styles.auraRow}>
             {AURAS.filter(
@@ -208,6 +141,7 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
               );
             })}
           </View>
+          <Text style={styles.customNote}>Novas aparências em breve.</Text>
         </View>
       )}
     </View>
@@ -292,5 +226,6 @@ const styles = StyleSheet.create({
     borderColor: "#374151",
   },
   auraBtnActive: { borderColor: "#38BDF8", backgroundColor: "#1E3A8A" },
+  customNote: { color: "#6B7280", fontSize: 11, fontStyle: "italic" },
   auraBtnText: { color: "#F9FAFB", fontSize: 11, fontWeight: "700" },
 });
