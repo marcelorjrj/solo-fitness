@@ -63,6 +63,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [myName, setMyName] = useState(displayName);
   const [myPhoto, setMyPhoto] = useState("");
   const [chatWith, setChatWith] = useState<PublicProfile | null>(null);
+  const [expandedPersonUid, setExpandedPersonUid] = useState<string | null>(null);
   const chatScrollRef = useRef<any>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -371,6 +372,14 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                     <Text style={styles.smallButtonText}>Mensagem</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
+                    style={styles.ghostButton}
+                    onPress={() => setExpandedPersonUid(expandedPersonUid === person.uid ? null : person.uid)}
+                  >
+                    <Text style={styles.ghostText}>{expandedPersonUid === person.uid ? "▲ Menos" : "••• Mais"}</Text>
+                  </TouchableOpacity>
+                  {expandedPersonUid === person.uid && (
+                    <>
+                  <TouchableOpacity
                     style={styles.smallButton}
                     disabled={saving}
                     onPress={() =>
@@ -508,6 +517,8 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                   >
                     <Text style={styles.ghostText}>Bloquear</Text>
                   </TouchableOpacity>
+                    </>
+                  )}
                 </View>
               </View>
             );

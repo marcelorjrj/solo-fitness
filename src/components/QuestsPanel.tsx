@@ -160,7 +160,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
         subtitle: `${proof ? "✅ Treino verificado • " : ""}${informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto}`,
         stats: [
           { label: "XP ganho", value: `+${xpAwarded}` },
-          { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
+          { label: "Moedas", value: `+${quest.moedasRecompensa} moedas` },
           ...(proof ? [{ label: "Prova", value: "✅ Verificado" }] : []),
           { label: "Nível", value: String(nextState.nivel) },
         ],
@@ -219,11 +219,14 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                   </TouchableOpacity>
                 </>
               ) : Date.now() - extraMission.startedAt < 60_000 ? (
-                <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
-                  <Text style={styles.completeBtnText}>
-                    ⏱️ Treinando... faltam {Math.ceil((60_000 - (Date.now() - extraMission.startedAt)) / 1000)}s para concluir
-                  </Text>
-                </TouchableOpacity>
+                <>
+                  <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
+                    <Text style={styles.completeBtnText}>
+                      ⏱️ Treinando... faltam {Math.ceil((60_000 - (Date.now() - extraMission.startedAt)) / 1000)}s para concluir
+                    </Text>
+                  </TouchableOpacity>
+                  <Text style={styles.questDesc}>A gente espera um pouquinho pra confirmar que o treino foi de verdade.</Text>
+                </>
               ) : (
                 <TouchableOpacity style={styles.completeBtn} onPress={handleCompleteExtraMission}>
                   <Text style={styles.completeBtnText}>Concluir Missão Extra</Text>
@@ -286,7 +289,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                         subtitle: `${quest.verifiedProof ? "✅ Treino verificado • " : ""}${quest.metaTexto}`,
                         stats: [
                           { label: "XP ganho", value: `+${quest.xpRecompensa}` },
-                          { label: "Moedas", value: `+${quest.moedasRecompensa} G` },
+                          { label: "Moedas", value: `+${quest.moedasRecompensa} moedas` },
                           { label: "Nível", value: String(player.nivel) },
                         ],
                       })
@@ -362,13 +365,16 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                     </TouchableOpacity>
                   </>
                 ) : Date.now() - quest.startedAt < questMinSeconds(quest) * 1000 ? (
-                  <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
-                    <Text style={styles.completeBtnText}>
-                      ⏱️ Treinando... faltam{" "}
-                      {Math.ceil((questMinSeconds(quest) * 1000 - (Date.now() - quest.startedAt)) / 1000)}s
-                      para concluir
-                    </Text>
-                  </TouchableOpacity>
+                  <>
+                    <TouchableOpacity style={[styles.completeBtn, styles.disabledBtn]} disabled>
+                      <Text style={styles.completeBtnText}>
+                        ⏱️ Treinando... faltam{" "}
+                        {Math.ceil((questMinSeconds(quest) * 1000 - (Date.now() - quest.startedAt)) / 1000)}s
+                        para concluir
+                      </Text>
+                    </TouchableOpacity>
+                    <Text style={styles.questDesc}>A gente espera um pouquinho pra confirmar que o treino foi de verdade.</Text>
+                  </>
                 ) : (
                   <TouchableOpacity style={styles.completeBtn} onPress={() => setConfirmingQuestId(quest.id)}>
                     <Text style={styles.completeBtnText}>Marcar como Concluída</Text>

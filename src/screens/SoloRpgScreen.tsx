@@ -67,6 +67,7 @@ export function SoloRpgScreen() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("inicio");
   const [trainMode, setTrainMode] = useState<TrainMode>("missoes");
   const [peopleMode, setPeopleMode] = useState<PeopleMode>("pessoas");
+  const [showAttributes, setShowAttributes] = useState(false);
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
@@ -213,7 +214,7 @@ export function SoloRpgScreen() {
     await persistLocallyAndToCloud(reconciled.state, currentUser, banner);
     if (reconciled.droppedItems.length > 0) {
       const latestDrop = reconciled.droppedItems[reconciled.droppedItems.length - 1];
-      setRecentDrop({ item: latestDrop, sourceLabel: "Drop obtido na avaliação aprovada do Professor" });
+      setRecentDrop({ item: latestDrop, sourceLabel: "Item ganho na avaliação aprovada do professor" });
       setShareMoment(dropMoment(currentUser, reconciled.state, latestDrop, "Treino aprovado pelo professor"));
     } else if (reconciled.notices.some((notice) => notice.includes("aprovado por"))) {
       setShareMoment(buildMoment(currentUser, reconciled.state, {
@@ -396,7 +397,7 @@ export function SoloRpgScreen() {
     if (feedback.leveledUp) message += " NÍVEL AUMENTADO!";
     if (feedback.droppedItem) {
       message += ` Item obtido: ${feedback.droppedItem.nome}.`;
-      setRecentDrop({ item: feedback.droppedItem, sourceLabel: "Drop obtido em missão concluída" });
+      setRecentDrop({ item: feedback.droppedItem, sourceLabel: "Item ganho em missão concluída" });
       setShareMoment(dropMoment(user, nextState, feedback.droppedItem, "Drop de missão concluída"));
     } else if (feedback.leveledUp) {
       const rankAntes = resolveHunterRankTitle(playerRef.current.nivel);
@@ -533,8 +534,8 @@ export function SoloRpgScreen() {
     );
   }
 
-  const tabs: Array<{ key: ActiveTab; label: string }> = [
-    { key: "inicio", label: "Início" }, { key: "treinar", label: "Treinar" }, { key: "guilda", label: "Guilda" }, { key: "inventario", label: "Itens" }, { key: "pessoas", label: "Pessoas" },
+  const tabs: Array<{ key: ActiveTab; label: string; icon: string }> = [
+    { key: "inicio", label: "Início", icon: "🏠" }, { key: "treinar", label: "Treinar", icon: "⚔️" }, { key: "guilda", label: "Guilda", icon: "🏰" }, { key: "inventario", label: "Itens", icon: "🎒" }, { key: "pessoas", label: "Pessoas", icon: "👥" },
   ];
   const trainModes: Array<{ key: TrainMode; label: string; hint: string }> = [
     { key: "missoes", label: "Missões", hint: "Desafios do dia e treino sugerido" },
@@ -586,10 +587,6 @@ export function SoloRpgScreen() {
           />
         ) : (
         <>
-        <View style={styles.tabsRow}>{tabs.map((tab) => {
-          const selected = activeTab === tab.key;
-          return <TouchableOpacity key={tab.key} style={[styles.tabBtn, selected && styles.tabBtnActive]} onPress={() => handleTabPress(tab.key)}><Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>;
-        })}</View>
         {activeTab === "inicio" && <View style={styles.sectionGap}>
           {user && player.onboardingDone !== true && (
             <View style={styles.card}>
@@ -654,26 +651,7 @@ export function SoloRpgScreen() {
               </View>
             </View>
           )}
-          <PremiumPanel
-            isPremium={isPremium}
-            isMaster={isMaster}
-            expiresAt={premiumGrant?.expiresAt ?? null}
-            potionAvailable={player.premiumPotionWeekKey !== weekKey()}
-            onCollectPotion={handleCollectPremiumPotion}
-            dismissed={player.premiumCardDismissedWeekKey === weekKey()}
-            onDismiss={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: weekKey() }, user)}
-            onReopen={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: undefined }, user)}
-          />
-          {user && (
-            <ProfessionalPanel
-              uid={user.uid}
-              displayName={displayName}
-              isMaster={isMaster}
-              profile={professionalProfile}
-              canOpenWorkspace={canOpenProfessional}
-              onOpenWorkspace={() => setProfessionalMode(true)}
-            />
-          )}
+          {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>🔥 OFENSIVA (dias seguidos treinando) • {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "DIA" : "DIAS"}</Text>
             <Text style={styles.statLine}>
@@ -698,8 +676,6 @@ export function SoloRpgScreen() {
             <TouchableOpacity style={styles.quickCard} onPress={() => openTrain("corrida")}><Text style={styles.quickTitle}>Corrida</Text><Text style={styles.quickHint}>Registrar km e ritmo</Text></TouchableOpacity>
             <TouchableOpacity style={styles.quickCard} onPress={() => handleTabPress("guilda")}><Text style={styles.quickTitle}>Guilda (academia)</Text><Text style={styles.quickHint}>Professor, séries e avaliações</Text></TouchableOpacity>
           </View>
-          <InstallAppButton />
-          {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
           <PlayerAvatar
             player={player}
             isPremium={isPremium}
@@ -707,8 +683,40 @@ export function SoloRpgScreen() {
               void persistLocallyAndToCloud({ ...playerRef.current, aparencia }, user, "Aparência atualizada!")
             }
           />
-          <View style={styles.card}><Text style={styles.cardTitle}>PROGRESSO E RECURSOS</Text><Text style={styles.statLine}>XP: {player.xp} / {xpNeeded}</Text><Text style={styles.statLine}>Ouro: {player.moedas ?? 0} G</Text><Text style={styles.statLine}>Nível: {player.nivel}</Text><Text style={styles.statLine}>Corridas: {totalRunKm.toFixed(2)} km acumulados</Text><Text style={styles.statLine}>Itens no inventário: {player.inventario.length}</Text></View>
-          <View style={styles.card}><Text style={styles.cardTitle}>ATRIBUTOS EFETIVOS</Text>{([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}</View>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>SEU PROGRESSO</Text>
+            <Text style={styles.statLine}>Nível: {player.nivel} • XP: {player.xp} de {xpNeeded} para o próximo nível</Text>
+            <Text style={styles.statLine}>Moedas: {player.moedas ?? 0} 🪙</Text>
+            <Text style={styles.statLine}>Corrida: {totalRunKm.toFixed(2).replace(".", ",")} km no total</Text>
+            <Text style={styles.statLine}>Itens que você tem: {player.inventario.length}</Text>
+          </View>
+          <PremiumPanel
+            isPremium={isPremium}
+            isMaster={isMaster}
+            expiresAt={premiumGrant?.expiresAt ?? null}
+            potionAvailable={player.premiumPotionWeekKey !== weekKey()}
+            onCollectPotion={handleCollectPremiumPotion}
+            dismissed={player.premiumCardDismissedWeekKey === weekKey()}
+            onDismiss={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: weekKey() }, user)}
+            onReopen={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: undefined }, user)}
+          />
+          {user && (
+            <ProfessionalPanel
+              uid={user.uid}
+              displayName={displayName}
+              isMaster={isMaster}
+              profile={professionalProfile}
+              canOpenWorkspace={canOpenProfessional}
+              onOpenWorkspace={() => setProfessionalMode(true)}
+            />
+          )}
+          <InstallAppButton />
+          <View style={styles.card}>
+            <TouchableOpacity onPress={() => setShowAttributes((value) => !value)}>
+              <Text style={styles.cardTitle}>💪 Seus pontos de força {showAttributes ? "▲ fechar" : "▼ abrir"}</Text>
+            </TouchableOpacity>
+            {showAttributes && ([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}
+          </View>
           {evaluatedWorkouts.length > 0 && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>AVALIAÇÕES DO PROFESSOR</Text>
@@ -721,11 +729,11 @@ export function SoloRpgScreen() {
                     </Text>
                     <Text style={styles.evalMeta}>
                       Prof. {entry.coachName} • {new Date(entry.evaluatedAt).toLocaleDateString()}
-                      {entry.outcome === "approved" ? ` • +${entry.xpAwarded} XP • +${entry.coinsAwarded} G` : ""}
+                      {entry.outcome === "approved" ? ` • +${entry.xpAwarded} XP • +${entry.coinsAwarded} moedas` : ""}
                     </Text>
-                    {entry.feedbackNote ? <Text style={styles.evalMeta}>Parecer: {entry.feedbackNote}</Text> : null}
+                    {entry.feedbackNote ? <Text style={styles.evalMeta}>Comentário do professor: {entry.feedbackNote}</Text> : null}
                     {entry.droppedItemName && dropRarity ? (
-                      <Text style={[styles.evalDrop, { color: dropRarity.color }]}>★ Drop: {entry.droppedItemName}</Text>
+                      <Text style={[styles.evalDrop, { color: dropRarity.color }]}>★ Item ganho: {entry.droppedItemName}</Text>
                     ) : null}
                   </View>
                 );
@@ -802,14 +810,33 @@ export function SoloRpgScreen() {
         )}
       </View>
     </ScrollView>
+    {!professionalMode && (
+      <View style={styles.bottomBar}>
+        {tabs.map((tab) => {
+          const selected = activeTab === tab.key;
+          return (
+            <TouchableOpacity key={tab.key} style={[styles.bottomTab, selected && styles.bottomTabActive]} onPress={() => handleTabPress(tab.key)}>
+              <Text style={styles.bottomTabIcon}>{tab.icon}</Text>
+              <Text style={[styles.bottomTabText, selected && styles.bottomTabTextActive]} numberOfLines={1}>{tab.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    )}
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 36 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "#0B2A3A", borderColor: "#164E63", borderWidth: 1, borderRadius: 10, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#050B14" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "#0A192F", borderWidth: 1, borderColor: "#164E63", borderRadius: 10, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "#0B2A3A", borderColor: "#164E63", borderWidth: 1, borderRadius: 10, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "#0F172A", borderColor: "#334155", borderWidth: 1, borderRadius: 10, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 13, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
   logoutLink: { paddingHorizontal: 6, paddingVertical: 6 },
   logoutLinkText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
   bigTrainBtn: { backgroundColor: "#2563EB", borderColor: "#60A5FA", borderWidth: 1, borderRadius: 12, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3 },
   bigTrainText: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", letterSpacing: 0.5 },
   bigTrainHint: { color: "#BFDBFE", fontSize: 13, fontWeight: "700" },
+  bottomBar: { flexDirection: "row", backgroundColor: "#0A192F", borderTopWidth: 1, borderTopColor: "#164E63", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, width: "100%", maxWidth: 820, alignSelf: "center" },
+  bottomTab: { flex: 1, minWidth: 0, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 1, borderRadius: 10, paddingHorizontal: 2 },
+  bottomTabActive: { backgroundColor: "#164E63" },
+  bottomTabIcon: { fontSize: 20 },
+  bottomTabText: { color: "#94A3B8", fontSize: 12, fontWeight: "800" },
+  bottomTabTextActive: { color: "#ECFEFF" },
 });
