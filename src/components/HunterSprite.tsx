@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Image, StyleSheet, View } from "react-native";
+import Svg, { Line, Polygon } from "react-native-svg";
 import type { ItemRarity, PlayerRPGState } from "../services/rpgSystem";
 import {
   spriteArmor,
@@ -40,9 +41,9 @@ const RARITY_GLOW: Record<ItemRarity, { color: string; opacity: number; radius: 
  * A capa acompanha com movimento leve defasado.
  *
  * Posições conferidas por composição fora do app sobre palco 512×554:
- * base estreita ao centro, elmo recortado no topo (a sombra interna da
- * arte não cobre os olhos), armadura nos ombros/cintura, pernas da
- * cintura aos pés e capa saindo atrás dos ombros.
+ * base estreita ao centro, elmo inteiro sobre a cabeça (abertura do rosto
+ * transparente na arte, olhos visíveis, sem recorte reto), armadura nos
+ * ombros/cintura, calça estreitada da cintura aos pés e capa atrás.
  */
 export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; size?: number }) {
   const breath = useRef(new Animated.Value(0)).current;
@@ -163,7 +164,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
             { transform: [{ translateY: capeY }, { scaleY: capeScaleY }] },
           ]}
         >
-          {layer(spriteCape, 91 / 512, 140 / 554, 330 / 512, 640 / 501, glow(armorRarity))}
+          {layer(spriteCape, 96 / 512, 132 / 554, 320 / 512, 640 / 503, glow(armorRarity))}
         </Animated.View>
       ) : null}
 
@@ -181,10 +182,10 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           },
         ]}
       >
-        {layer(spriteBase, 161 / 512, 55 / 554, 190 / 512, 640 / 253)}
-        {legs ? layer(spriteLegs, 161 / 512, 300 / 554, 190 / 512, 640 / 409, glow(legs.raridade)) : null}
+        {layer(spriteBase, 161 / 512, 55 / 554, 190 / 512, 640 / 254)}
+        {legs ? layer(spriteLegs, 176 / 512, 283 / 554, 160 / 512, 640 / 406, glow(legs.raridade)) : null}
         {showArmor
-          ? layer(spriteArmor, 131 / 512, 150 / 554, 250 / 512, 640 / 566, glow(armorRarity))
+          ? layer(spriteArmor, 152 / 512, 140 / 554, 208 / 512, 640 / 566, glow(armorRarity))
           : null}
 
         {/* Brilho da raridade nos punhos (slot mãos) */}
@@ -195,11 +196,11 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
                 style={[
                   styles.fistGlow,
                   {
-                    width: x(0.085),
-                    height: x(0.085),
-                    borderRadius: x(0.085) / 2,
-                    left: x(cx - 0.0425),
-                    top: y(0.648),
+                    width: x(0.06),
+                    height: x(0.06),
+                    borderRadius: x(0.06) / 2,
+                    left: x(cx - 0.03),
+                    top: y(0.628),
                     borderColor: RARITY_GLOW[hands.raridade].color,
                     backgroundColor: `${RARITY_GLOW[hands.raridade].color}33`,
                     shadowColor: RARITY_GLOW[hands.raridade].color,
@@ -211,48 +212,29 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
             ))
           : null}
 
-        {/* Gema do acessório no peito */}
+        {/* Amuleto do acessório: corrente dourada + gema da raridade */}
         {accessory ? (
-          <View
-            style={[
-              styles.gem,
-              {
-                width: x(0.045),
-                height: x(0.045),
-                left: x(0.5 - 0.0225),
-                top: y(showArmor ? 0.415 : 0.4),
-                backgroundColor: RARITY_GLOW[accessory.raridade].color,
-                shadowColor: RARITY_GLOW[accessory.raridade].color,
-                shadowOpacity: RARITY_GLOW[accessory.raridade].opacity,
-                shadowRadius: x(0.035),
-              },
-            ]}
-          />
+          <Svg
+            pointerEvents="none"
+            viewBox="0 0 512 554"
+            style={[styles.layer, { left: 0, top: 0, width: stageW, height: stageH }]}
+          >
+            <Line x1={238} y1={168} x2={256} y2={196} stroke="#FBBF24" strokeWidth={3} strokeLinecap="round" />
+            <Line x1={274} y1={168} x2={256} y2={196} stroke="#FBBF24" strokeWidth={3} strokeLinecap="round" />
+            <Polygon
+              points="256,195 266,208 256,223 246,208"
+              fill={RARITY_GLOW[accessory.raridade].color}
+              stroke="rgba(255,255,255,0.9)"
+              strokeWidth={2}
+            />
+            <Polygon points="256,195 266,208 256,208" fill="rgba(255,255,255,0.55)" />
+          </Svg>
         ) : null}
 
-        {/* Elmo recortado no topo: a sombra interna da arte não cobre os olhos */}
-        {head ? (
-          <View
-            style={[
-              styles.helmetCrop,
-              {
-                left: x(195 / 512),
-                top: y(14 / 554),
-                width: x(122 / 512),
-                height: x(122 / 512) * (640 / 447) * 0.52,
-              },
-            ]}
-          >
-            <Image
-              source={{ uri: spriteHelmet }}
-              resizeMode="contain"
-              style={[
-                { width: x(122 / 512), height: x(122 / 512) * (640 / 447) },
-                glow(head.raridade),
-              ]}
-            />
-          </View>
-        ) : null}
+        {/* Elmo inteiro sobre a cabeça, rosto visível pela abertura da arte */}
+        {head
+          ? layer(spriteHelmet, 185 / 512, 6 / 554, 142 / 512, 640 / 446, glow(head.raridade))
+          : null}
       </Animated.View>
     </View>
   );
@@ -261,6 +243,9 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
 const styles = StyleSheet.create({
   stage: {
     position: "relative",
+    maxWidth: "100%",
+    overflow: "hidden",
+    alignSelf: "center",
   },
   fill: {
     position: "absolute",
@@ -278,10 +263,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.65,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 0 },
-  },
-  helmetCrop: {
-    position: "absolute",
-    overflow: "hidden",
   },
   fistGlow: {
     position: "absolute",

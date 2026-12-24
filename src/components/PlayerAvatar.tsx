@@ -91,7 +91,7 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
 
       <View style={styles.avatarStage}>
         {/* Moldura, aura maior que o boneco e respiração vivem no HunterSprite. */}
-        <HunterSprite player={player} size={190} />
+        <HunterSprite player={player} size={168} />
       </View>
 
       {/* Status Totais (Base + Equipamentos) */}

@@ -572,9 +572,8 @@ export function SoloRpgScreen() {
   useEffect(() => {
     const shineLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(xpShine, { toValue: 1, duration: 1600, useNativeDriver: true }),
-        Animated.delay(900),
-        Animated.timing(xpShine, { toValue: 0, duration: 0, useNativeDriver: true }),
+        Animated.timing(xpShine, { toValue: 1, duration: 1150, useNativeDriver: false }),
+        Animated.timing(xpShine, { toValue: 0, duration: 0, useNativeDriver: false }),
       ])
     );
     shineLoop.start();
@@ -704,25 +703,49 @@ export function SoloRpgScreen() {
           <View style={styles.heroCard}>
             <View style={styles.heroAuraWrap}>
               {/* Aura maior que o boneco, desenhada dentro do HunterSprite. */}
-              <HunterSprite player={player} size={96} />
+              <HunterSprite player={player} size={80} />
             </View>
             <View style={styles.heroInfo}>
               <Text style={styles.heroRank}>{rankTitle.toUpperCase()} • CAÇADOR</Text>
               <Text style={styles.heroLevel}>Nível {player.nivel}</Text>
               <View style={styles.xpBarTrack}>
                 <Animated.View style={[styles.xpBarFill, { width: xpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}>
+                  <Svg pointerEvents="none" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 15" style={styles.xpBarGradient}>
+                    <Defs>
+                      <SvgLinearGradient id="xpGrad" x1="0" y1="0" x2="1" y2="0">
+                        <Stop offset="0" stopColor="#2563EB" />
+                        <Stop offset="0.55" stopColor="#06B6D4" />
+                        <Stop offset="0.85" stopColor="#67E8F9" />
+                        <Stop offset="1" stopColor="#FFFFFF" />
+                      </SvgLinearGradient>
+                    </Defs>
+                    <Rect x={0} y={0} width={100} height={15} fill="url(#xpGrad)" />
+                  </Svg>
                   <Animated.View
                     pointerEvents="none"
                     style={[
                       styles.xpBarShine,
                       {
                         transform: [
-                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-70, 320] }) },
+                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-90, 260] }) },
                           { skewX: "-18deg" },
                         ],
                       },
                     ]}
                   />
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.xpBarShineThin,
+                      {
+                        transform: [
+                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-160, 190] }) },
+                          { skewX: "-18deg" },
+                        ],
+                      },
+                    ]}
+                  />
+                  <View pointerEvents="none" style={styles.xpBarTip} />
                 </Animated.View>
               </View>
               <Text style={styles.heroXpText}>{player.xp} de {xpNeeded} XP para o próximo nível</Text>
@@ -947,10 +970,10 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24 }, pageContent: { width: "100%", maxWidth: 820, alignSelf: "center", gap: 12 }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "rgba(10,25,47,0.72)", borderWidth: 1, borderColor: "rgba(56,189,248,0.35)", borderRadius: 14, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 24, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "rgba(11,42,58,0.78)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 14, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 10, borderWidth: 1, borderColor: "rgba(148,163,184,0.35)", borderRadius: 12, backgroundColor: "rgba(15,23,42,0.78)", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 14, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 14, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24, width: "100%", maxWidth: "100%", overflow: "hidden" }, pageContent: { width: "100%", maxWidth: 820, minWidth: 0, alignSelf: "center", gap: 12, overflow: "hidden" }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "rgba(10,25,47,0.72)", borderWidth: 1, borderColor: "rgba(56,189,248,0.35)", borderRadius: 14, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 24, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "rgba(11,42,58,0.78)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 14, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 10, borderWidth: 1, borderColor: "rgba(148,163,184,0.35)", borderRadius: 12, backgroundColor: "rgba(15,23,42,0.78)", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 14, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 14, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
   logoutLink: { paddingHorizontal: 6, paddingVertical: 6 },
   logoutLinkText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
-  bigTrainBtn: { backgroundColor: "#EA580C", borderColor: "#FB923C", borderWidth: 1, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3, shadowColor: "#EF4444", shadowOpacity: 0.55, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  bigTrainBtn: { width: "100%", maxWidth: "100%", alignSelf: "stretch", backgroundColor: "#EA580C", borderColor: "#FB923C", borderWidth: 1, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3, shadowColor: "#EF4444", shadowOpacity: 0.55, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
   bigTrainText: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", letterSpacing: 0.5 },
   bigTrainHint: { color: "#FFEDD5", fontSize: 13, fontWeight: "700" },
   bottomBar: { flexDirection: "row", backgroundColor: "rgba(4,10,22,0.94)", borderTopWidth: 1, borderTopColor: "#164E63", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, width: "100%", maxWidth: 820, alignSelf: "center" },
@@ -961,14 +984,17 @@ const styles = StyleSheet.create({
   bottomTabTextActive: { color: "#ECFEFF" },
   systemTagRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   premiumPill: { backgroundColor: "#F59E0B", color: "#1C1005", fontSize: 11, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
-  heroCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "rgba(14,60,100,0.45)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 14, shadowColor: "#0EA5E9", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
-  heroAuraWrap: { width: 156, height: 180, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  heroInfo: { flex: 1, minWidth: 0, gap: 4 },
+  heroCard: { width: "100%", maxWidth: "100%", overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "rgba(14,60,100,0.45)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 14, shadowColor: "#0EA5E9", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
+  heroAuraWrap: { width: 132, height: 152, maxWidth: "42%", overflow: "hidden", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  heroInfo: { flex: 1, flexShrink: 1, minWidth: 0, gap: 4 },
   heroRank: { color: "#FBBF24", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
   heroLevel: { color: "#FFFFFF", fontSize: 30, fontWeight: "900", lineHeight: 34 },
-  xpBarTrack: { height: 12, backgroundColor: "rgba(15,23,42,0.9)", borderColor: "rgba(56,189,248,0.45)", borderWidth: 1, borderRadius: 999, overflow: "hidden", marginTop: 4 },
-  xpBarFill: { height: "100%", borderRadius: 999, backgroundColor: "#818CF8", overflow: "hidden" },
-  xpBarShine: { position: "absolute", top: 0, bottom: 0, left: 0, width: 46, backgroundColor: "rgba(255,255,255,0.55)", shadowColor: "#FFFFFF", shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
+  xpBarTrack: { height: 15, backgroundColor: "rgba(15,23,42,0.9)", borderColor: "rgba(103,232,249,0.8)", borderWidth: 1, borderRadius: 999, overflow: "hidden", marginTop: 4, shadowColor: "#22D3EE", shadowOpacity: 0.85, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 6 },
+  xpBarFill: { height: "100%", borderRadius: 999, backgroundColor: "#0891B2", overflow: "hidden" },
+  xpBarGradient: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
+  xpBarShine: { position: "absolute", top: -2, bottom: -2, left: 0, width: 64, backgroundColor: "rgba(255,255,255,0.85)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 14, shadowOffset: { width: 0, height: 0 } },
+  xpBarShineThin: { position: "absolute", top: -2, bottom: -2, left: 0, width: 26, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } },
+  xpBarTip: { position: "absolute", right: 0, top: 0, bottom: 0, width: 14, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
   heroXpText: { color: "#BAE6FD", fontSize: 12, fontWeight: "700" },
   tileGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: { flexGrow: 1, flexBasis: "46%", minHeight: 96, borderWidth: 1, borderRadius: 16, padding: 13, gap: 3 },
