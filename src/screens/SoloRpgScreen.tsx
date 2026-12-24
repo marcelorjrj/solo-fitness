@@ -105,6 +105,7 @@ export function SoloRpgScreen() {
   const [peopleMode, setPeopleMode] = useState<PeopleMode>("feed");
   const [showAttributes, setShowAttributes] = useState(false);
   const xpAnim = useRef(new Animated.Value(0)).current;
+  const xpShine = useRef(new Animated.Value(0)).current;
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
@@ -569,6 +570,17 @@ export function SoloRpgScreen() {
 
   const xpNeeded = getXpForNextLevel(player.nivel);
   useEffect(() => {
+    const shineLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(xpShine, { toValue: 1, duration: 1600, useNativeDriver: true }),
+        Animated.delay(900),
+        Animated.timing(xpShine, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    shineLoop.start();
+    return () => shineLoop.stop();
+  }, [xpShine]);
+  useEffect(() => {
     Animated.timing(xpAnim, {
       toValue: xpNeeded > 0 ? Math.min(1, player.xp / xpNeeded) : 0,
       duration: 700,
@@ -692,13 +704,26 @@ export function SoloRpgScreen() {
           <View style={styles.heroCard}>
             <View style={styles.heroAuraWrap}>
               {/* Aura maior que o boneco, desenhada dentro do HunterSprite. */}
-              <HunterSprite player={player} size={104} />
+              <HunterSprite player={player} size={96} />
             </View>
             <View style={styles.heroInfo}>
               <Text style={styles.heroRank}>{rankTitle.toUpperCase()} • CAÇADOR</Text>
               <Text style={styles.heroLevel}>Nível {player.nivel}</Text>
               <View style={styles.xpBarTrack}>
-                <Animated.View style={[styles.xpBarFill, { width: xpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]} />
+                <Animated.View style={[styles.xpBarFill, { width: xpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}>
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.xpBarShine,
+                      {
+                        transform: [
+                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-70, 320] }) },
+                          { skewX: "-18deg" },
+                        ],
+                      },
+                    ]}
+                  />
+                </Animated.View>
               </View>
               <Text style={styles.heroXpText}>{player.xp} de {xpNeeded} XP para o próximo nível</Text>
             </View>
@@ -942,7 +967,8 @@ const styles = StyleSheet.create({
   heroRank: { color: "#FBBF24", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
   heroLevel: { color: "#FFFFFF", fontSize: 30, fontWeight: "900", lineHeight: 34 },
   xpBarTrack: { height: 12, backgroundColor: "rgba(15,23,42,0.9)", borderColor: "rgba(56,189,248,0.45)", borderWidth: 1, borderRadius: 999, overflow: "hidden", marginTop: 4 },
-  xpBarFill: { height: "100%", borderRadius: 999, backgroundColor: "#818CF8" },
+  xpBarFill: { height: "100%", borderRadius: 999, backgroundColor: "#818CF8", overflow: "hidden" },
+  xpBarShine: { position: "absolute", top: 0, bottom: 0, left: 0, width: 46, backgroundColor: "rgba(255,255,255,0.55)", shadowColor: "#FFFFFF", shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   heroXpText: { color: "#BAE6FD", fontSize: 12, fontWeight: "700" },
   tileGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: { flexGrow: 1, flexBasis: "46%", minHeight: 96, borderWidth: 1, borderRadius: 16, padding: 13, gap: 3 },
