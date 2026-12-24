@@ -8,6 +8,7 @@ import {
   RPGItem,
 } from "../services/rpgSystem";
 import { HunterSprite } from "./HunterSprite";
+import { artForSlot, ItemThumbnail } from "./ItemArt";
 
 interface PlayerAvatarProps {
   player: PlayerRPGState;
@@ -47,7 +48,6 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
   const [customOpen, setCustomOpen] = useState(false);
   const breath = useRef(new Animated.Value(0)).current;
   const auraPulse = useRef(new Animated.Value(0)).current;
-  const swing = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loops = [
       Animated.loop(Animated.sequence([
@@ -58,18 +58,13 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
         Animated.timing(auraPulse, { toValue: 1, duration: 1100, useNativeDriver: true }),
         Animated.timing(auraPulse, { toValue: 0, duration: 1100, useNativeDriver: true }),
       ])),
-      Animated.loop(Animated.sequence([
-        Animated.timing(swing, { toValue: 1, duration: 900, useNativeDriver: true }),
-        Animated.timing(swing, { toValue: 0, duration: 900, useNativeDriver: true }),
-      ])),
     ];
     loops.forEach((loop) => loop.start());
     return () => loops.forEach((loop) => loop.stop());
-  }, [breath, auraPulse, swing]);
+  }, [breath, auraPulse]);
   const breathY = breath.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
   const auraScale = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
   const auraOpacity = auraPulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
-  const swingRotate = swing.interpolate({ inputRange: [0, 1], outputRange: ["-14deg", "18deg"] });
   const statsEfetivos = getTotalEffectiveStats(player);
   const auraObj = AURAS.find((a) => a.id === player.aparencia.aura) ?? AURAS[0];
 
@@ -88,10 +83,21 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
           { borderColor: item ? RARITY_COLOR[item.raridade] : "#374151" },
         ]}
       >
-        <Text style={styles.slotLabel}>{icon} {label}:</Text>
-        <Text style={styles.slotValue} numberOfLines={1}>
-          {item ? item.nome : "Vazio"}
-        </Text>
+        <ItemThumbnail
+          art={artForSlot(slot, item)}
+          raridade={item?.raridade ?? "comum"}
+          size={52}
+          dimmed={!item}
+        />
+        <View style={styles.slotTexts}>
+          <Text style={styles.slotLabel}>{icon} {label}</Text>
+          <Text
+            style={[styles.slotValue, item ? { color: RARITY_COLOR[item.raridade] } : null]}
+            numberOfLines={2}
+          >
+            {item ? item.nome : "Vazio"}
+          </Text>
+        </View>
       </View>
     );
   }
@@ -185,7 +191,7 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
             ))}
           </View>
 
-          <Text style={styles.subLabel}>Cabelo</Text>
+          <Text style={styles.subLabel}>Brilho do cabelo</Text>
           <View style={styles.swatchesRow}>
             {CORES_CABELO.map((cor) => (
               <TouchableOpacity
@@ -237,8 +243,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 240 },
-  auraGlow: { position: "absolute", width: 215, height: 215, borderRadius: 108, borderWidth: 2 },
+  avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 292 },
+  auraGlow: { position: "absolute", width: 232, height: 232, borderRadius: 116, borderWidth: 2 },
   auraRing: {
     width: 128,
     height: 152,
@@ -276,15 +282,17 @@ const styles = StyleSheet.create({
   slotsList: { gap: 6 },
   slotTag: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "#0F172A",
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "rgba(15,23,42,0.82)",
+    borderWidth: 1.5,
+    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
   },
+  slotTexts: { flex: 1, minWidth: 0, gap: 2 },
   slotLabel: { color: "#9CA3AF", fontSize: 12, fontWeight: "700" },
-  slotValue: { color: "#F9FAFB", fontSize: 12, fontWeight: "600", maxWidth: "70%" },
+  slotValue: { color: "#F9FAFB", fontSize: 13, fontWeight: "800" },
   customToggle: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 11, alignItems: "center" },
   customToggleText: { color: "#ECFEFF", fontWeight: "900", fontSize: 13 },
   customBox: { gap: 8, marginTop: 4, borderTopColor: "#1F2937", borderTopWidth: 1, paddingTop: 10 },

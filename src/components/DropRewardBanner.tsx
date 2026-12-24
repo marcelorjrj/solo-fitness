@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
 import type { RPGItem } from "../services/rpgSystem";
+import { artForSlot, ItemThumbnail } from "./ItemArt";
 
 interface DropRewardBannerProps {
   item: RPGItem;
@@ -24,9 +25,14 @@ export function DropRewardBanner({
         <Text style={[styles.kicker, { color: rarity.color }]}>★ DROP DE ITEM • {rarity.label.toUpperCase()}</Text>
         <Text style={styles.slotBadge}>{item.slot.toUpperCase()}</Text>
       </View>
-      <Text style={styles.sourceText}>{sourceLabel}</Text>
-      <Text style={[styles.itemName, { color: rarity.color }]}>{item.nome}</Text>
-      <Text style={styles.bonusText}>{formatItemBonus(item)} • Valor: {item.valorVenda} moedas</Text>
+      <View style={styles.itemRow}>
+        <ItemThumbnail art={artForSlot(item.slot, item)} raridade={item.raridade} size={64} />
+        <View style={styles.itemTexts}>
+          <Text style={styles.sourceText}>{sourceLabel}</Text>
+          <Text style={[styles.itemName, { color: rarity.color }]} numberOfLines={2}>{item.nome}</Text>
+          <Text style={styles.bonusText}>{formatItemBonus(item)} • Valor: {item.valorVenda} moedas</Text>
+        </View>
+      </View>
       {(onViewInventory || onDismiss) && (
         <View style={styles.actions}>
           {onViewInventory && (
@@ -52,6 +58,8 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 5,
   },
+  itemRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  itemTexts: { flex: 1, minWidth: 0, gap: 3 },
   topRow: {
     flexDirection: "row",
     justifyContent: "space-between",

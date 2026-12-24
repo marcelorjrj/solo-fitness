@@ -373,9 +373,6 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           <Text style={styles.link}>{loading ? "Carregando…" : "Atualizar"}</Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.subtitle}>
-        Academia (com CNPJ) prescreve treino e só aparece para todos depois da verificação do master. Grupo da comunidade (sem CNPJ) é só para desafio e social, sem prescrição.
-      </Text>
 
       <View style={styles.currentCard}>
         <Text style={styles.currentLabel}>SUA GUILDA</Text>

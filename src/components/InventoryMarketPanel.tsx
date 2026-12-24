@@ -2,6 +2,8 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { formatItemBonus, getRarityMeta } from "../services/itemDrops";
 import { RarityShine } from "./RarityShine";
+import { artForSlot, ItemThumbnail } from "./ItemArt";
+import { itemArmor, itemSword } from "../assets/hunterArt";
 import { buyShopItem, equipShopItem, isEquipped as isCosmeticEquipped, SHOP_ITEMS, ShopItem } from "../services/shop";
 import {
   EquipmentSlot,
@@ -37,6 +39,25 @@ export function InventoryMarketPanel({ player, isPremium = false, onUpdatePlayer
   function handleSell(item: RPGItem) {
     const nextState = sellInventoryItem(player, item.id);
     onUpdatePlayer(nextState, `Vendeu ${item.nome} por +${item.valorVenda} moedas.`);
+  }
+
+  function shopThumb(item: ShopItem) {
+    if (item.kind === "armadura") return <ItemThumbnail art={itemArmor} raridade={item.raridade} size={60} />;
+    if (item.kind === "espada") return <ItemThumbnail art={itemSword} raridade={item.raridade} size={60} />;
+    const auraColors: Record<string, string> = {
+      chama_azul: "#2563EB", sombra_roxa: "#A855F7", chama_dourada: "#FBBF24",
+      veneno_verde: "#22C55E", sakura_rosa: "#EC4899", premium_dourada: "#F59E0B",
+    };
+    if (item.kind === "aura")
+      return <ItemThumbnail icon="✨" iconColor={auraColors[item.valor ?? ""] ?? "#38BDF8"} raridade={item.raridade} size={60} />;
+    if (item.kind === "cabelo")
+      return <ItemThumbnail icon="💇" iconColor={item.valor} raridade={item.raridade} size={60} />;
+    if (item.kind === "moldura")
+      return <ItemThumbnail icon="🖼️" iconColor={item.valor} raridade={item.raridade} size={60} />;
+    if (item.kind === "titulo")
+      return <ItemThumbnail icon="🏷️" raridade={item.raridade} size={60} />;
+    const consumivelIcon = item.id === "pocao-xp" ? "🧪" : item.id === "congelar-ofensiva" ? "🧊" : "🔄";
+    return <ItemThumbnail icon={consumivelIcon} raridade={item.raridade} size={60} />;
   }
 
   const sections: Array<{ title: string; kinds: ShopItem["kind"][] }> = [
@@ -75,11 +96,16 @@ export function InventoryMarketPanel({ player, isPremium = false, onUpdatePlayer
                 {(item.raridade === "epico" || item.raridade === "lendario") && (
                   <RarityShine color={rarity.color} strong={item.raridade === "lendario"} />
                 )}
-                <View style={styles.itemTop}>
-                  <Text style={[styles.itemName, { color: rarity.color, flex: 1 }]}>{item.nome}</Text>
-                  <Text style={styles.slotText}>{rarity.label.toUpperCase()}</Text>
+                <View style={styles.itemRow}>
+                  {shopThumb(item)}
+                  <View style={styles.itemTexts}>
+                    <View style={styles.itemTop}>
+                      <Text style={[styles.itemName, { color: rarity.color }]} numberOfLines={2}>{item.nome}</Text>
+                      <Text style={styles.slotText}>{rarity.label.toUpperCase()}</Text>
+                    </View>
+                    <Text style={styles.sellValueText}>{item.descricao}</Text>
+                  </View>
                 </View>
-                <Text style={styles.sellValueText}>{item.descricao}</Text>
                 <TouchableOpacity
                   style={[styles.equipBtn, ((lockedPremium || !canAfford) && !owned) && styles.disabledBtn, equipped && styles.unequipBtn]}
                   disabled={equipped || lockedPremium || (!canAfford && !owned)}
@@ -126,13 +152,17 @@ export function InventoryMarketPanel({ player, isPremium = false, onUpdatePlayer
               {(item.raridade === "epico" || item.raridade === "lendario") && (
                 <RarityShine color={rarity.color} strong={item.raridade === "lendario"} />
               )}
-              <View style={styles.itemTop}>
-                <Text style={[styles.itemName, { color: rarity.color }]}>{item.nome}</Text>
-                <Text style={styles.slotText}>{rarity.label.toUpperCase()} • {item.slot.toUpperCase()}</Text>
+              <View style={styles.itemRow}>
+                <ItemThumbnail art={artForSlot(item.slot, item)} raridade={item.raridade} size={60} />
+                <View style={styles.itemTexts}>
+                  <View style={styles.itemTop}>
+                    <Text style={[styles.itemName, { color: rarity.color }]} numberOfLines={2}>{item.nome}</Text>
+                    <Text style={styles.slotText}>{rarity.label.toUpperCase()} • {item.slot.toUpperCase()}</Text>
+                  </View>
+                  <Text style={styles.bonusText}>{formatItemBonus(item)}</Text>
+                  <Text style={styles.sellValueText}>Valor no mercado: {item.valorVenda} moedas</Text>
+                </View>
               </View>
-
-              <Text style={styles.bonusText}>{formatItemBonus(item)}</Text>
-              <Text style={styles.sellValueText}>Valor no mercado: {item.valorVenda} moedas</Text>
 
               <View style={styles.actionsRow}>
                 <TouchableOpacity
@@ -170,13 +200,15 @@ const styles = StyleSheet.create({
   itemCard: {
     backgroundColor: "#0F172A",
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 14,
     padding: 10,
     gap: 4,
     overflow: "hidden",
   },
-  itemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  itemName: { fontSize: 14, fontWeight: "800" },
+  itemRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  itemTexts: { flex: 1, minWidth: 0, gap: 3 },
+  itemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
+  itemName: { fontSize: 14, fontWeight: "800", flex: 1, minWidth: 0 },
   slotText: { color: "#9CA3AF", fontSize: 11, fontWeight: "700" },
   bonusText: { color: "#34D399", fontSize: 12, fontWeight: "700" },
   sellValueText: { color: "#CBD5E1", fontSize: 12 },
