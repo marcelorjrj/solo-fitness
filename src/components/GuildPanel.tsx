@@ -690,14 +690,6 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           {canManage && (
             <>
               <TextInput style={styles.input} placeholder="Nome da academia" placeholderTextColor="#64748B" value={editName} onChangeText={setEditName} />
-              <TextInput
-                style={styles.input}
-                placeholder="Link da foto da academia (opcional)"
-                placeholderTextColor="#64748B"
-                autoCapitalize="none"
-                value={editPhoto}
-                onChangeText={setEditPhoto}
-              />
               {!!editPhoto.trim() && <Image source={{ uri: editPhoto.trim() }} style={styles.guildPhoto} />}
               <TouchableOpacity
                 style={[styles.smallButton, (updating || saving) && styles.disabled]}

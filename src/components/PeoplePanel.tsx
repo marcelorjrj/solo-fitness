@@ -168,7 +168,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
       if (auth.currentUser) {
         await updateProfile(auth.currentUser, { displayName: name, photoURL: photoURL ?? undefined }).catch(() => undefined);
       }
-    }, "Perfil atualizado.");
+    }, "Nome salvo! É assim que você aparece no app.");
 
   const connectionFor = (otherUid: string) => connections.find((link) => link.pairId === pairIdFor(uid, otherUid));
 
@@ -223,17 +223,17 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
       <View style={styles.card}>
         <Text style={styles.cardTitle}>MEU PERFIL {master ? "• MASTER" : ""}</Text>
         <Text style={styles.muted}>
-          {regiao} • Nível {nivel}. Envie uma foto do aparelho ou cole um link de imagem.
+          {regiao} • Nível {nivel}.
         </Text>
-        <TextInput style={styles.input} placeholder="Seu nome no app" placeholderTextColor="#64748B" value={myName} onChangeText={setMyName} />
-        <TextInput
-          style={styles.input}
-          placeholder="Link da foto de perfil (opcional)"
-          placeholderTextColor="#64748B"
-          autoCapitalize="none"
-          value={myPhoto}
-          onChangeText={setMyPhoto}
-        />
+        <Text style={styles.body}>Nome de usuário</Text>
+        {myName.includes("@") ? (
+          <Text style={styles.muted}>Seu nome ainda é o seu e-mail. Escolha um nome de caçador para aparecer no ranking, no feed e na guilda.</Text>
+        ) : null}
+        <TextInput style={styles.input} placeholder="Ex.: Caçador das Sombras" placeholderTextColor="#64748B" value={myName} onChangeText={setMyName} maxLength={40} />
+        <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} disabled={saving} onPress={() => void saveMyProfile()}>
+          <Text style={styles.primaryText}>Salvar nome</Text>
+        </TouchableOpacity>
+        <Text style={styles.body}>Foto de perfil</Text>
         {!!myPhoto.trim() && <Image source={{ uri: myPhoto.trim() }} style={styles.avatar} />}
         <TouchableOpacity
           style={[styles.smallButton, saving && styles.disabled]}
@@ -241,14 +241,17 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           onPress={() =>
             void run(async () => {
               const url = await pickAndUploadPhoto(uid, "profilePhotos");
-              if (url) setMyPhoto(url);
-            }, "Foto enviada! Toque em Salvar perfil para aplicar.")
+              if (url) {
+                setMyPhoto(url);
+                await updatePublicProfile(uid, { displayName: myName.trim() || displayName, photoURL: url });
+                if (auth.currentUser) {
+                  await updateProfile(auth.currentUser, { photoURL: url }).catch(() => undefined);
+                }
+              }
+            }, "Foto enviada e aplicada!")
           }
         >
           <Text style={styles.smallButtonText}>📷 Enviar foto do aparelho</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} disabled={saving} onPress={() => void saveMyProfile()}>
-          <Text style={styles.primaryText}>Salvar perfil</Text>
         </TouchableOpacity>
       </View>
 

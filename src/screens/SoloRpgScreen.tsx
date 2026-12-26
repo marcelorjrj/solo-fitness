@@ -445,7 +445,16 @@ export function SoloRpgScreen() {
     if (feedback.droppedItem) {
       message += ` Item obtido: ${feedback.droppedItem.nome}.`;
       setRecentDrop({ item: feedback.droppedItem, sourceLabel: "Item ganho em missão concluída" });
-      setShareMoment(dropMoment(user, nextState, feedback.droppedItem, "Drop de missão concluída"));
+      const drop = dropMoment(user, nextState, feedback.droppedItem, "Drop de missão concluída");
+      setShareMoment(
+        feedback.share
+          ? {
+              ...drop,
+              subtitle: `${feedback.share.title} • ${drop.subtitle}`,
+              stats: [...feedback.share.stats, ...drop.stats].slice(0, 4),
+            }
+          : drop
+      );
     } else if (feedback.leveledUp) {
       const rankAntes = resolveHunterRankTitle(playerRef.current.nivel);
       const rankDepois = resolveHunterRankTitle(nextState.nivel);
