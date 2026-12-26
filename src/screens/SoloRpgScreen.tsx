@@ -22,7 +22,7 @@ import { DuelPanel } from "../components/DuelPanel";
 import { InstallAppButton } from "../components/InstallAppButton";
 import { PremiumPanel } from "../components/PremiumPanel";
 import { isPremiumActive, PremiumGrant, subscribePremiumGrant } from "../services/premium";
-import { ensurePublicProfile, ensureSeedGuilds, GuildDoc, isBanActive, isMasterEmail, loadBan, loadGuilds, loadMyMemberships, UserBan } from "../services/community";
+import { avatarFieldsFromPlayer, ensurePublicProfile, ensureSeedGuilds, GuildDoc, isBanActive, isMasterEmail, loadBan, loadGuilds, loadMyMemberships, UserBan } from "../services/community";
 import { ProfessionalPanel, ProfessionalWorkspace } from "../components/ProfessionalPanel";
 import { ProfessionalProfile, subscribeMyProfessionalProfile } from "../services/professional";
 import { DropRewardBanner } from "../components/DropRewardBanner";
@@ -201,6 +201,7 @@ export function SoloRpgScreen() {
         weeklyXp: finalState.weeklyXpWeekKey === weekKey() ? finalState.weeklyXp ?? 0 : 0,
         weeklyXpWeekKey: weekKey(),
         streakDays: finalState.streakDays ?? 0,
+        ...avatarFieldsFromPlayer(finalState),
       }).catch(() => undefined);
     } catch (error) {
       console.error("[SoloRpgScreen] Falha no salvamento:", error);
@@ -335,6 +336,7 @@ export function SoloRpgScreen() {
             weeklyXp: nextState.weeklyXp ?? 0,
             weeklyXpWeekKey: nextState.weeklyXpWeekKey,
             streakDays: nextState.streakDays ?? 0,
+            ...avatarFieldsFromPlayer(nextState),
           }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
         }).catch((geoError) => console.warn("[SoloRpgScreen] Geolocalização indisponível:", geoError));
         void ensurePublicProfile({
@@ -347,6 +349,7 @@ export function SoloRpgScreen() {
           weeklyXp: loaded.state.weeklyXpWeekKey === weekKey() ? loaded.state.weeklyXp ?? 0 : 0,
           weeklyXpWeekKey: weekKey(),
           streakDays: loaded.state.streakDays ?? 0,
+          ...avatarFieldsFromPlayer(loaded.state),
         }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
         if (isMasterEmail(currentUser.email)) {
           void ensureSeedGuilds().catch((seedError) => console.warn("[SoloRpgScreen] Guildas iniciais não semeadas:", seedError));

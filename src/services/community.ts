@@ -14,6 +14,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebaseConfig";
 import { Guild, SEED_GUILDS } from "./guildService";
+import type { EquipmentSlot, ItemRarity, PlayerRPGState } from "./rpgSystem";
 
 /**
  * Hierarquia do app:
@@ -53,6 +54,46 @@ export interface PublicProfile {
   inviteCode?: string;
   /** Selo público ligado só pelo master ao aprovar o CREF. */
   professorVerificado?: boolean;
+  /** Avatar público: sexo, aura e raridade de cada slot equipado. */
+  avatarSexo?: "masculino" | "feminino" | null;
+  avatarAura?: string | null;
+  avatarEquipados?: Record<EquipmentSlot, ItemRarity | null> | null;
+}
+
+/** Campos públicos do avatar a partir do estado do jogador. */
+export function avatarFieldsFromPlayer(
+  state: PlayerRPGState
+): Pick<PublicProfile, "avatarSexo" | "avatarAura" | "avatarEquipados"> {
+  const rarity = (slot: EquipmentSlot): ItemRarity | null =>
+    state.equipados[slot]?.raridade ?? null;
+  return {
+    avatarSexo: state.aparencia.sexo ?? "masculino",
+    avatarAura: state.aparencia.aura || "azul_sistema",
+    avatarEquipados: {
+      cabeca: rarity("cabeca"),
+      torso: rarity("torso"),
+      maos: rarity("maos"),
+      pernas: rarity("pernas"),
+      acessorio: rarity("acessorio"),
+    },
+  };
+}
+
+const RARITIES: ItemRarity[] = ["comum", "raro", "epico", "lendario"];
+function parseAvatarEquipados(
+  value: unknown
+): Record<EquipmentSlot, ItemRarity | null> | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  const rarity = (slot: EquipmentSlot): ItemRarity | null =>
+    RARITIES.includes(data[slot] as ItemRarity) ? (data[slot] as ItemRarity) : null;
+  return {
+    cabeca: rarity("cabeca"),
+    torso: rarity("torso"),
+    maos: rarity("maos"),
+    pernas: rarity("pernas"),
+    acessorio: rarity("acessorio"),
+  };
 }
 
 export type GuildKind = "academia" | "comunidade";
@@ -131,6 +172,13 @@ export async function ensurePublicProfile(profile: Omit<PublicProfile, "updatedA
     weeklyXpWeekKey: profile.weeklyXpWeekKey ?? str(existing?.weeklyXpWeekKey),
     streakDays: profile.streakDays ?? num(existing?.streakDays),
     inviteCode: profile.uid.slice(0, 8).toUpperCase(),
+    avatarSexo:
+      profile.avatarSexo ??
+      (existing?.avatarSexo === "feminino" || existing?.avatarSexo === "masculino"
+        ? existing.avatarSexo
+        : null),
+    avatarAura: profile.avatarAura ?? (typeof existing?.avatarAura === "string" ? existing.avatarAura : null),
+    avatarEquipados: profile.avatarEquipados ?? parseAvatarEquipados(existing?.avatarEquipados),
   };
   await setDoc(ref, next, { merge: true });
   return next;
@@ -160,6 +208,12 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
         weeklyXpWeekKey: str(data.weeklyXpWeekKey),
         streakDays: num(data.streakDays),
         professorVerificado: data.professorVerificado === true,
+        avatarSexo:
+          data.avatarSexo === "feminino" || data.avatarSexo === "masculino"
+            ? data.avatarSexo
+            : null,
+        avatarAura: typeof data.avatarAura === "string" ? data.avatarAura.slice(0, 40) : null,
+        avatarEquipados: parseAvatarEquipados(data.avatarEquipados),
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));

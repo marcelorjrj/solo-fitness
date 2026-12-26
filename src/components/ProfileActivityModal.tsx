@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -16,6 +15,7 @@ import {
   relativeDay,
   safeDisplayName,
 } from "../services/activities";
+import { HunterSprite, PublicAvatarLook } from "./HunterSprite";
 
 export interface ProfileSummary {
   uid: string;
@@ -25,6 +25,8 @@ export interface ProfileSummary {
   regiao?: string;
   professorVerificado?: boolean;
   premium?: boolean;
+  /** Avatar público da pessoa (sexo, aura, raridades equipadas). */
+  avatar?: PublicAvatarLook | null;
 }
 
 interface Props {
@@ -35,8 +37,8 @@ interface Props {
 }
 
 /**
- * Popup do perfil: foto, nome, nível, região, selos e as últimas 3
- * atividades. Nunca mostra e-mail.
+ * Popup do perfil: avatar do caçador, nome, nível, região, selos
+ * e as últimas 3 atividades. Nunca mostra e-mail.
  */
 export function ProfileActivityModal({ profile, onClose, footer }: Props) {
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -82,13 +84,9 @@ export function ProfileActivityModal({ profile, onClose, footer }: Props) {
 
           <ScrollView contentContainerStyle={styles.content}>
             <View style={styles.profileRow}>
-              {profile.photoURL ? (
-                <Image source={{ uri: profile.photoURL }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback]}>
-                  <Text style={styles.avatarLetter}>{name.slice(0, 1).toUpperCase()}</Text>
-                </View>
-              )}
+              <View style={styles.spriteBox}>
+                <HunterSprite look={profile.avatar} size={92} />
+              </View>
               <View style={styles.profileInfo}>
                 <Text style={styles.name} numberOfLines={1}>
                   {name}
@@ -174,10 +172,8 @@ const styles = StyleSheet.create({
   closeBtn: { backgroundColor: "#065F46", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8 },
   closeText: { color: "#ECFDF5", fontSize: 13, fontWeight: "900" },
   content: { gap: 10, paddingBottom: 4 },
-  profileRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  avatar: { width: 64, height: 64, borderRadius: 32 },
-  avatarFallback: { backgroundColor: "#065F46", alignItems: "center", justifyContent: "center" },
-  avatarLetter: { color: "#ECFDF5", fontWeight: "900", fontSize: 26 },
+  profileRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  spriteBox: { flexShrink: 0, alignItems: "center", justifyContent: "center" },
   profileInfo: { flex: 1, minWidth: 0, gap: 2 },
   name: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
   meta: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 },

@@ -176,6 +176,9 @@ export function RegionalRankingPanel({
       nivel: item.nivel,
       regiao: item.regiao,
       professorVerificado: pub?.professorVerificado === true,
+      avatar: pub
+        ? { sexo: pub.avatarSexo, aura: pub.avatarAura, equipados: pub.avatarEquipados }
+        : null,
     });
   };
 

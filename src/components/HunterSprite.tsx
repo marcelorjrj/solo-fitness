@@ -1,10 +1,11 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Image, StyleSheet, View } from "react-native";
 import Svg, { Line, Polygon } from "react-native-svg";
-import type { ItemRarity, PlayerRPGState } from "../services/rpgSystem";
+import type { EquipmentSlot, ItemRarity, PlayerRPGState } from "../services/rpgSystem";
 import {
   spriteArmor,
   spriteBase,
+  spriteBaseFemale,
   spriteCape,
   spriteFrame,
   spriteHelmet,
@@ -35,6 +36,14 @@ const RARITY_TINT: Record<ItemRarity, { color: string; opacity: number; glow: nu
   lendario: { color: "#F59E0B", opacity: 0.3, glow: 0.9 },
 };
 
+/** Aparência pública do avatar (perfil de outra pessoa). */
+export interface PublicAvatarLook {
+  sexo?: "masculino" | "feminino" | null;
+  aura?: string | null;
+  /** Raridade equipada em cada slot (null = vazio). */
+  equipados?: Partial<Record<EquipmentSlot, ItemRarity | null>> | null;
+}
+
 /**
  * Caçador vestível em camadas (componentes enviados por Marcelo, recorte
  * limpo sem fundo): moldura dourada atrás, aura pulsando maior que o
@@ -48,7 +57,16 @@ const RARITY_TINT: Record<ItemRarity, { color: string; opacity: number; glow: nu
  * visual fora do app (nada equipado, elmo lendário + calça épica, tudo
  * equipado) sobre o palco 512×554.
  */
-export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; size?: number }) {
+export function HunterSprite({
+  player,
+  look,
+  size = 190,
+}: {
+  player?: PlayerRPGState;
+  /** Aparência pública de outra pessoa (popup de perfil). */
+  look?: PublicAvatarLook | null;
+  size?: number;
+}) {
   const breath = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -72,17 +90,20 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
     };
   }, [breath, pulse]);
 
-  const auraId = player.aparencia.aura || "azul_sistema";
+  const auraId = player?.aparencia.aura || look?.aura || "azul_sistema";
+  const feminino = (player?.aparencia.sexo ?? look?.sexo) === "feminino";
   const aura = AURA_COLORS[auraId] ?? "#38BDF8";
   const auraVisible = auraId !== "nenhuma";
 
-  const head = player.equipados.cabeca;
-  const torso = player.equipados.torso;
-  const hands = player.equipados.maos;
-  const legs = player.equipados.pernas;
-  const accessory = player.equipados.acessorio;
-  const showArmor = Boolean(torso) || Boolean(player.equippedCosmetics?.armadura);
-  const armorRarity: ItemRarity = torso?.raridade ?? "epico";
+  const rarityOf = (slot: EquipmentSlot): ItemRarity | null =>
+    player?.equipados[slot]?.raridade ?? look?.equipados?.[slot] ?? null;
+  const head = rarityOf("cabeca");
+  const torso = rarityOf("torso");
+  const hands = rarityOf("maos");
+  const legs = rarityOf("pernas");
+  const accessory = rarityOf("acessorio");
+  const showArmor = Boolean(torso) || Boolean(player?.equippedCosmetics?.armadura);
+  const armorRarity: ItemRarity = torso ?? "epico";
 
   const stageW = size * 1.55;
   const stageH = stageW * (554 / 512);
@@ -193,8 +214,10 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           { transform: [{ translateY: breathY }, { scaleY: breathScaleY }, { scaleX: breathScaleX }] },
         ]}
       >
-        {piece(spriteBase, 161, 55, 190, 640 / 254)}
-        {legs ? piece(spriteLegs, 171, 278, 170, 640 / 406, legs.raridade) : null}
+        {feminino
+          ? piece(spriteBaseFemale, 161, 55, 190, 640 / 255)
+          : piece(spriteBase, 161, 55, 190, 640 / 254)}
+        {legs ? piece(spriteLegs, 171, 278, 170, 640 / 406, legs) : null}
         {showArmor ? piece(spriteArmor, 161, 145, 190, 640 / 566, armorRarity) : null}
 
         {hands
@@ -209,10 +232,10 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
                     borderRadius: x(0.06) / 2,
                     left: x(cx - 0.03),
                     top: y(0.628),
-                    borderColor: RARITY_TINT[hands.raridade].color,
-                    backgroundColor: `${RARITY_TINT[hands.raridade].color}33`,
-                    shadowColor: RARITY_TINT[hands.raridade].color,
-                    shadowOpacity: RARITY_TINT[hands.raridade].glow,
+                    borderColor: RARITY_TINT[hands].color,
+                    backgroundColor: `${RARITY_TINT[hands].color}33`,
+                    shadowColor: RARITY_TINT[hands].color,
+                    shadowOpacity: RARITY_TINT[hands].glow,
                     shadowRadius: x(0.03),
                   },
                 ]}
@@ -230,7 +253,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
             <Line x1={274} y1={168} x2={256} y2={196} stroke="#FBBF24" strokeWidth={3} strokeLinecap="round" />
             <Polygon
               points="256,195 266,208 256,223 246,208"
-              fill={RARITY_TINT[accessory.raridade].color}
+              fill={RARITY_TINT[accessory].color}
               stroke="rgba(255,255,255,0.9)"
               strokeWidth={2}
             />
@@ -238,7 +261,7 @@ export function HunterSprite({ player, size = 190 }: { player: PlayerRPGState; s
           </Svg>
         ) : null}
 
-        {head ? piece(spriteHelmet, 200, 18, 112, 640 / 446, head.raridade) : null}
+        {head ? piece(spriteHelmet, 200, 18, 112, 640 / 446, head) : null}
       </Animated.View>
     </View>
   );

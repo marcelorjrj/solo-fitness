@@ -347,6 +347,11 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       regiao: person.regiao,
                       professorVerificado: person.professorVerificado === true,
                       premium: master && isPremiumActive(premiumGrants.find((entry) => entry.uid === person.uid)),
+                      avatar: {
+                        sexo: person.avatarSexo,
+                        aura: person.avatarAura,
+                        equipados: person.avatarEquipados,
+                      },
                     })
                   }
                 >

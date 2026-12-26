@@ -121,6 +121,25 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
         <View style={styles.customBox}>
           <Text style={styles.customTitle}>PERSONALIZAR APARÊNCIA</Text>
 
+          <Text style={styles.subLabel}>Avatar</Text>
+          <View style={styles.auraRow}>
+            {([
+              { id: "masculino", label: "♂️ Masculino" },
+              { id: "feminino", label: "♀️ Feminino" },
+            ] as const).map((option) => {
+              const ativo = (player.aparencia.sexo ?? "masculino") === option.id;
+              return (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[styles.auraBtn, styles.sexoBtn, ativo && styles.auraBtnActive]}
+                  onPress={() => onChangeAppearance({ ...player.aparencia, sexo: option.id })}
+                >
+                  <Text style={styles.auraBtnText}>{option.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
           <Text style={styles.subLabel}>Aura</Text>
           <View style={styles.auraRow}>
             {AURAS.filter(
@@ -141,7 +160,6 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
               );
             })}
           </View>
-          <Text style={styles.customNote}>Novas aparências em breve.</Text>
         </View>
       )}
     </View>
@@ -227,5 +245,6 @@ const styles = StyleSheet.create({
   },
   auraBtnActive: { borderColor: "#38BDF8", backgroundColor: "#1E3A8A" },
   customNote: { color: "#6B7280", fontSize: 11, fontStyle: "italic" },
+  sexoBtn: { paddingHorizontal: 14, paddingVertical: 9 },
   auraBtnText: { color: "#F9FAFB", fontSize: 11, fontWeight: "700" },
 });
