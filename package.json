@@ -1,7 +1,35 @@
 {
   "name": "solo-fitness",
   "version": "1.0.0",
+  "description": "Solo Fitness — aplicativo de treino gamificado em estilo RPG: missões, XP, guildas, professores verificados e ranking por cidade.",
+  "author": "Marcelo Nogueira Barros",
+  "license": "MIT",
+  "homepage": "https://marcelorjrj.github.io/solo-fitness/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcelorjrj/solo-fitness.git"
+  },
+  "keywords": [
+    "fitness",
+    "gamificacao",
+    "rpg",
+    "expo",
+    "react-native",
+    "firebase",
+    "treino"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "build:web": "expo export --platform web --output-dir docs",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -21,13 +49,6 @@
   "devDependencies": {
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
-  },
-  "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
-    "build:web": "expo export --platform web --output-dir docs"
   },
   "private": true
 }

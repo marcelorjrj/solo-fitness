@@ -39,3 +39,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# local / editor
+.claude/
+.env
+.env.*
+!.env.example
+*.log
+coverage/

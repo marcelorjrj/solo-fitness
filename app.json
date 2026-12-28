@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "solo-fitness",
+    "name": "Solo Fitness",
     "slug": "solo-fitness",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -33,6 +33,7 @@
           "photosPermission": "O Solo Fitness usa suas fotos para perfil, guilda e provas de denúncia."
         }
       ]
-    ]
+    ],
+    "description": "Treino gamificado em estilo RPG: missões diárias, XP, guildas, professores verificados e ranking da sua cidade."
   }
 }
