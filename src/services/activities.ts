@@ -1,5 +1,6 @@
 import { addDoc, collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "../firebaseConfig";
+import { friendlyDisplayName } from "./displayName";
 
 export type ActivityTipo = "missao" | "missao_extra" | "corrida" | "treino";
 
@@ -20,9 +21,7 @@ export interface Activity extends ActivityInput {
 
 /** Nome público seguro: nunca expõe e-mail como nome. */
 export function safeDisplayName(name: string | null | undefined, uid: string): string {
-  const clean = (name ?? "").trim();
-  if (!clean || clean.includes("@")) return `Caçador #${uid.slice(0, 6)}`;
-  return clean.slice(0, 80);
+  return friendlyDisplayName(name, null, uid);
 }
 
 /**
@@ -62,7 +61,7 @@ export async function loadRecentActivities(uid: string, limite = 3): Promise<Act
       return {
         id: entry.id,
         uid: typeof data.uid === "string" ? data.uid : uid,
-        displayName: typeof data.displayName === "string" ? data.displayName : "Caçador",
+        displayName: safeDisplayName(typeof data.displayName === "string" ? data.displayName : null, typeof data.uid === "string" ? data.uid : uid),
         tipo: (["missao", "missao_extra", "corrida", "treino"].includes(data.tipo)
           ? data.tipo
           : "treino") as ActivityTipo,

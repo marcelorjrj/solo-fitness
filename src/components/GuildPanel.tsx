@@ -27,6 +27,7 @@ import {
   setGuildMember,
   updateGuild,
 } from "../services/community";
+import { friendlyDisplayName } from "../services/displayName";
 import { pickAndUploadPhoto } from "../services/photoUpload";
 import { isValidCnpj, submitProfessionalRequest } from "../services/professional";
 import { shareMoment } from "../services/shareMoment";
@@ -50,7 +51,7 @@ interface GuildPanelProps {
 
 export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPrescriptions, onViewInventory }: GuildPanelProps) {
   const master = isMasterEmail(auth.currentUser?.email);
-  const displayName = auth.currentUser?.displayName || auth.currentUser?.email || `Caçador #${uid.slice(0, 6)}`;
+  const displayName = friendlyDisplayName(auth.currentUser?.displayName, auth.currentUser?.email, uid);
   const [guilds, setGuilds] = useState<GuildDoc[]>([]);
   const [myMemberships, setMyMemberships] = useState<GuildMember[]>([]);
   const [legacy, setLegacy] = useState<GuildMembership | null>(null);
@@ -1139,7 +1140,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                     {profileOf(member).professorVerificado ? " • ✅ Professor verificado" : ""}
                     {member.professorRequest && member.role === "aluno" ? " • pediu para ser professor" : ""}
                     {member.professorRequest && member.role === "aluno" && !profileOf(member).professorVerificado
-                      ? " • ⚠️ sem CREF verificado"
+                      ? " • CREF ainda não conferido"
                       : ""}
                   </Text>
                 </View>

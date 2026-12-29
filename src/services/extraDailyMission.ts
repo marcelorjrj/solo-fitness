@@ -15,7 +15,7 @@ export interface ExtraDailyMission {
   status: ExtraMissionStatus;
   xpReward: number;
   xpPenalty: number;
-  /** Quando a pessoa apertou "Começar" (anti-burla: mínimo de 60s). */
+  /** Quando a pessoa apertou "Começar" (tempo mínimo de 60s). */
   startedAt?: number;
   verifiedProof?: boolean;
 }
@@ -112,7 +112,7 @@ export function reconcileExtraDailyMission(
     };
     current = next.extraDailyMission;
     changed = true;
-    message = `Missão Extra expirada. Penalidade aplicada uma única vez: -${actualPenalty} XP.`;
+    message = `Missão Extra expirou: -${actualPenalty} XP.`;
   }
 
   if (!current || current.dateKey !== today || current.status === "none") {

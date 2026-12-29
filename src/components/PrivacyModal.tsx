@@ -10,7 +10,9 @@ const SECTIONS: { title: string; body: string }[] = [
     body:
       "Para o jogo funcionar, guardamos: seu e-mail e nome de exibição (login), seu progresso " +
       "(nível, XP, moedas, itens, missões, ofensiva e corridas), sua guilda e amigos, e as " +
-      "publicações e mensagens que você mesmo enviar no app. Não vendemos seus dados e não " +
+      "publicações e mensagens que você mesmo enviar no app. Seu e-mail não aparece para " +
+      "outros caçadores — só o master (responsável pelo app) vê, para identificar contas. " +
+      "Não vendemos seus dados e não " +
       "usamos seus dados para propaganda de terceiros.",
   },
   {
@@ -24,7 +26,7 @@ const SECTIONS: { title: string; body: string }[] = [
   {
     title: "Fotos que você envia",
     body:
-      "Foto de perfil, foto da guilda, fotos do feed e foto de prova de treino são comprimidas " +
+      "Foto de perfil, foto da guilda, fotos do feed e foto do treino são comprimidas " +
       "no seu aparelho e guardadas como texto (base64) no banco de dados do app (Firestore, " +
       "do Google Firebase). Foto de perfil, guilda e feed são visíveis para outros caçadores. " +
       "Envie só fotos que você pode mostrar.",
@@ -48,10 +50,10 @@ const SECTIONS: { title: string; body: string }[] = [
   {
     title: "Regras do jogo (termos de uso)",
     body:
-      "Treine de verdade: fingir treino, burlar XP ou usar conta de outra pessoa pode gerar " +
-      "suspensão ou banimento pelo master. Professores e academias só prescrevem treino depois " +
+      "Registre seus treinos na sua conta; contas podem ser suspensas em caso de abuso. " +
+      "Professores e academias só prescrevem treino depois " +
       "de verificados. Respeite os outros caçadores no feed, nas mensagens e nos duelos; " +
-      "denúncias podem ser enviadas com mensagem e foto para o master avaliar.",
+      "pedidos de ajuda podem ser enviados com mensagem e foto para o master avaliar.",
   },
   {
     title: "Saúde",

@@ -15,6 +15,7 @@ import {
 import { db } from "../firebaseConfig";
 import { Guild, SEED_GUILDS } from "./guildService";
 import type { EquipmentSlot, ItemRarity, PlayerRPGState } from "./rpgSystem";
+import { friendlyDisplayName, isEmailLike } from "./displayName";
 
 /**
  * Hierarquia do app:
@@ -114,7 +115,7 @@ export type GuildKind = "academia" | "comunidade";
 export interface GuildDoc extends Guild {
   ownerUid: string | null;
   photoURL: string | null;
-  /** "pending" até o master confirmar que é uma academia de verdade. */
+  /** "pending" até o master conferir os dados da academia. */
   verificationStatus: "pending" | "verified";
   /**
    * "academia" (com CNPJ, prescreve treino) ou "comunidade" (grupo sem CNPJ:
@@ -175,7 +176,11 @@ export async function ensurePublicProfile(profile: Omit<PublicProfile, "updatedA
   // Não sobrescreve nome/foto que a própria pessoa já editou no app.
   const next: PublicProfile = {
     uid: profile.uid,
-    displayName: str(existing?.displayName) || profile.displayName,
+    displayName: friendlyDisplayName(
+      isEmailLike(str(existing?.displayName)) ? profile.displayName : str(existing?.displayName) || profile.displayName,
+      isEmailLike(str(existing?.displayName)) ? str(existing?.displayName) : profile.displayName,
+      profile.uid
+    ),
     photoURL: typeof existing?.photoURL === "string" ? existing.photoURL : profile.photoURL,
     regiao: profile.regiao,
     nivel: profile.nivel,
@@ -202,7 +207,32 @@ export async function updatePublicProfile(
   uid: string,
   patch: Partial<Pick<PublicProfile, "displayName" | "photoURL">>
 ): Promise<void> {
-  await setDoc(doc(db, "publicProfiles", uid), { ...patch, uid, updatedAt: Date.now() }, { merge: true });
+  const cleanPatch = patch.displayName !== undefined
+    ? { ...patch, displayName: friendlyDisplayName(patch.displayName, patch.displayName, uid) }
+    : patch;
+  await setDoc(doc(db, "publicProfiles", uid), { ...cleanPatch, uid, updatedAt: Date.now() }, { merge: true });
+}
+
+/**
+ * E-mail privado da conta: fica em users/{uid}, que as regras só deixam
+ * ler o próprio dono ou o master. NUNCA gravar em publicProfiles
+ * (legível por qualquer usuário logado).
+ */
+export async function syncPrivateEmail(uid: string, email: string | null | undefined): Promise<void> {
+  const clean = (email ?? "").trim().toLowerCase();
+  if (!uid || !clean) return;
+  await setDoc(doc(db, "users", uid), { email: clean, emailUpdatedAt: Date.now() }, { merge: true });
+}
+
+/** Só o master consegue ler users/ inteiro pelas regras; usar só para ele. */
+export async function loadMasterEmails(): Promise<Record<string, string>> {
+  const snap = await getDocs(collection(db, "users"));
+  const emails: Record<string, string> = {};
+  snap.docs.forEach((entry) => {
+    const email = entry.data()?.email;
+    if (typeof email === "string" && email.includes("@")) emails[entry.id] = email;
+  });
+  return emails;
 }
 
 export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
@@ -212,7 +242,7 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
       const data = entry.data();
       return {
         uid: entry.id,
-        displayName: str(data.displayName, `Caçador #${entry.id.slice(0, 6)}`),
+        displayName: friendlyDisplayName(str(data.displayName), str(data.displayName), entry.id),
         photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
         regiao: str(data.regiao),
         nivel: num(data.nivel, 1),
@@ -311,7 +341,7 @@ export async function updateGuild(
   await setDoc(doc(db, "guilds", guildId), { ...patch, guildId, updatedAt: Date.now() }, { merge: true });
 }
 
-/** Master confirma que a academia é de verdade e libera a guilda. */
+/** Master confere os dados da academia e libera a guilda. */
 export async function approveGuild(guildId: string): Promise<void> {
   await updateGuild(guildId, { verificationStatus: "verified" });
 }
@@ -332,7 +362,7 @@ function parseMember(id: string, data: Record<string, unknown>): GuildMember {
     uid: str(data.uid, id.split("_").pop() ?? ""),
     role,
     status: data.status === "pending" ? "pending" : "active",
-    displayName: str(data.displayName, "Caçador"),
+    displayName: friendlyDisplayName(str(data.displayName), str(data.displayName), str(data.uid, id.split("_").pop() ?? "")),
     photoURL: typeof data.photoURL === "string" && data.photoURL ? data.photoURL : null,
     requestedAt: num(data.requestedAt),
     updatedAt: num(data.updatedAt),
@@ -377,7 +407,7 @@ export async function requestJoinGuild(guildId: string, profile: PublicProfile):
     uid: profile.uid,
     role: "aluno",
     status: "pending",
-    displayName: profile.displayName,
+    displayName: friendlyDisplayName(profile.displayName, profile.displayName, profile.uid),
     photoURL: profile.photoURL,
     requestedAt: Date.now(),
     updatedAt: Date.now(),
@@ -397,7 +427,7 @@ export async function setGuildMember(
     uid: profile.uid,
     role,
     status,
-    displayName: profile.displayName,
+    displayName: friendlyDisplayName(profile.displayName, profile.displayName, profile.uid),
     photoURL: profile.photoURL,
     requestedAt: Date.now(),
     updatedAt: Date.now(),
@@ -583,7 +613,7 @@ export async function deleteReport(reportId: string): Promise<void> {
 
 export interface UserBan {
   uid: string;
-  /** null = banimento definitivo. */
+  /** null = suspensão sem prazo. */
   bannedUntil: number | null;
   reason: string;
   createdAt: number;
@@ -654,10 +684,10 @@ function duelFromDoc(id: string, data: Record<string, unknown>): Duel {
   return {
     id,
     challengerUid: str(data.challengerUid),
-    challengerName: str(data.challengerName) || "Caçador",
+    challengerName: friendlyDisplayName(str(data.challengerName), str(data.challengerName), str(data.challengerUid)),
     challengerPower: num(data.challengerPower),
     opponentUid: str(data.opponentUid),
-    opponentName: str(data.opponentName) || "Caçador",
+    opponentName: friendlyDisplayName(str(data.opponentName), str(data.opponentName), str(data.opponentUid)),
     opponentPower: num(data.opponentPower),
     status: data.status === "resolved" || data.status === "declined" ? data.status : "pending",
     winnerUid: typeof data.winnerUid === "string" ? data.winnerUid : null,
@@ -675,10 +705,10 @@ export async function createDuel(
 ): Promise<void> {
   await addDoc(collection(db, "duels"), {
     challengerUid: challenger.uid,
-    challengerName: challenger.name,
+    challengerName: friendlyDisplayName(challenger.name, challenger.name, challenger.uid),
     challengerPower: challenger.power,
     opponentUid: opponent.uid,
-    opponentName: opponent.name,
+    opponentName: friendlyDisplayName(opponent.name, opponent.name, opponent.uid),
     opponentPower: opponent.power,
     status: "pending",
     winnerUid: null,
@@ -762,7 +792,7 @@ export async function registerReferral(
   if (inviterUid === inviteeUid) throw new Error("Você não pode usar o próprio código de convite.");
   await setDoc(doc(db, "referrals", inviteeUid), {
     inviteeUid,
-    inviteeName,
+    inviteeName: friendlyDisplayName(inviteeName, inviteeName, inviteeUid),
     inviterUid,
     claimedByInviter: false,
     createdAt: Date.now(),
@@ -776,7 +806,7 @@ export async function loadMyReferrals(uid: string): Promise<Referral[]> {
     const data = entry.data();
     return {
       inviteeUid: entry.id,
-      inviteeName: str(data.inviteeName) || "Novo caçador",
+      inviteeName: friendlyDisplayName(str(data.inviteeName), str(data.inviteeName), str(data.inviteeUid)),
       inviterUid: uid,
       claimedByInviter: data.claimedByInviter === true,
       createdAt: num(data.createdAt),

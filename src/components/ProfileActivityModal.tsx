@@ -26,6 +26,8 @@ export interface ProfileSummary {
   regiao?: string;
   professorVerificado?: boolean;
   premium?: boolean;
+  /** E-mail privado, preenchido só quando quem vê é o master. */
+  masterEmail?: string | null;
   /** Avatar público da pessoa (sexo, aura, raridades equipadas). */
   avatar?: PublicAvatarLook | null;
 }
@@ -35,13 +37,13 @@ interface Props {
   onClose: () => void;
   /** Ação opcional embaixo (ex.: Adicionar / Amigos), montada por quem chama. */
   footer?: React.ReactNode;
-  /** Quem está vendo o perfil; libera "Denunciar XP suspeito" (nunca no próprio perfil). */
+  /** Quem está vendo o perfil; libera "Pedir conferência do XP" (nunca no próprio perfil). */
   viewerUid?: string;
 }
 
 /**
  * Popup do perfil: avatar do caçador, nome, nível, região, selos
- * e as últimas 3 atividades. Nunca mostra e-mail.
+ * e as últimas 3 atividades. E-mail só aparece para o master.
  */
 export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Props) {
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -103,6 +105,9 @@ export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Pr
                   {profile.nivel ? `Nível ${profile.nivel}` : "Caçador"}
                   {profile.regiao ? ` • ${profile.regiao}` : ""}
                 </Text>
+                {!!profile.masterEmail && (
+                  <Text style={styles.meta} numberOfLines={1}>📧 {profile.masterEmail}</Text>
+                )}
                 {(profile.premium || profile.professorVerificado) && (
                   <Text style={styles.badges}>
                     {profile.premium ? "⭐ Premium" : ""}
@@ -140,7 +145,7 @@ export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Pr
                     )}
                     <Text style={styles.activityMeta}>
                       {relativeDay(activity.createdAt)}
-                      {activity.verificado ? " • ✅ Treino verificado" : ""}
+                      {activity.verificado ? " • ✅ Com foto" : ""}
                     </Text>
                   </View>
                   {!!activity.xp && <Text style={styles.activityXp}>+{activity.xp} XP</Text>}
@@ -151,13 +156,13 @@ export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Pr
             {viewerUid && viewerUid !== profile.uid &&
               (reportSent ? (
                 <Text style={styles.reportSent}>
-                  Denúncia de XP suspeito enviada. O master vai conferir. ✓
+                  Pedido de conferência do XP enviado. ✓
                 </Text>
               ) : (
                 <TouchableOpacity
                   style={styles.reportBtn}
                   disabled={reportBusy}
-                  accessibilityLabel="Denunciar XP suspeito deste caçador"
+                  accessibilityLabel="Pedir conferência do XP deste caçador"
                   onPress={() => {
                     if (!confirmReport) {
                       setConfirmReport(true);
@@ -167,13 +172,13 @@ export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Pr
                     reportUser(
                       viewerUid,
                       profile.uid,
-                      "XP suspeito: evolução rápida demais para conferir.",
+                      "Conferência de XP solicitada.",
                       null,
                       [],
-                      { kind: "xp_suspeito" }
+                      { kind: "conferencia_xp" }
                     )
                       .then(() => setReportSent(true))
-                      .catch(() => setErro("Não consegui enviar a denúncia agora."))
+                      .catch(() => setErro("Não consegui enviar o pedido agora."))
                       .finally(() => setReportBusy(false));
                   }}
                 >
@@ -181,8 +186,8 @@ export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Pr
                     {reportBusy
                       ? "Enviando…"
                       : confirmReport
-                        ? "Confirmar denúncia de XP suspeito?"
-                        : "🚨 Denunciar XP suspeito"}
+                        ? "Confirmar pedido de conferência do XP?"
+                        : "🔎 Pedir conferência do XP"}
                   </Text>
                 </TouchableOpacity>
               ))}

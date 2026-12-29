@@ -88,15 +88,15 @@ function validateDraft(draft: RunDraft): void {
     throw new Error("A distância ou o tempo da corrida não é válido.");
   }
   if (draft.distanceKm < RUN_MIN_DISTANCE_KM || draft.durationSeconds < RUN_MIN_DURATION_SECONDS) {
-    throw new Error(`Corrida inválida: são necessários pelo menos ${RUN_MIN_DISTANCE_KM.toFixed(1)} km e 5 minutos.`);
+    throw new Error(`Para registrar a corrida, são necessários pelo menos ${RUN_MIN_DISTANCE_KM.toFixed(1)} km e 5 minutos.`);
   }
   if (draft.distanceKm / (draft.durationSeconds / 3600) > RUN_MAX_SPEED_KMH) {
     throw new Error(
-      "Ritmo impossível detectado — corrida não contou XP. Confira a distância e o tempo e tente de novo."
+      "Confira a distância e o tempo dessa corrida e tente de novo."
     );
   }
   if (draft.completedAt < draft.startedAt || draft.completedAt - draft.startedAt < draft.durationSeconds * 1000) {
-    throw new Error("Os horários informados não correspondem à duração da corrida.");
+    throw new Error("Confira os horários e a duração dessa corrida e tente de novo.");
   }
 }
 

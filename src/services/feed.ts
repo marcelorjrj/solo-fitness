@@ -61,7 +61,7 @@ export async function loadFeed(max = 30): Promise<FeedPost[]> {
     return {
       id: entry.id,
       uid: typeof data.uid === "string" ? data.uid : "",
-      displayName: typeof data.displayName === "string" ? data.displayName : "Caçador",
+      displayName: safeDisplayName(typeof data.displayName === "string" ? data.displayName : null, typeof data.uid === "string" ? data.uid : ""),
       authorPhotoURL: typeof data.authorPhotoURL === "string" ? data.authorPhotoURL : null,
       texto: typeof data.texto === "string" ? data.texto : "",
       fotoURL: typeof data.fotoURL === "string" ? data.fotoURL : null,
@@ -164,7 +164,7 @@ export async function loadComments(postId: string, max = 100): Promise<PostComme
         id: entry.id,
         postId: typeof data.postId === "string" ? data.postId : postId,
         uid: typeof data.uid === "string" ? data.uid : "",
-        displayName: typeof data.displayName === "string" ? data.displayName : "Caçador",
+        displayName: safeDisplayName(typeof data.displayName === "string" ? data.displayName : null, typeof data.uid === "string" ? data.uid : ""),
         texto: typeof data.texto === "string" ? data.texto : "",
         createdAt: typeof data.createdAt === "number" ? data.createdAt : 0,
       } satisfies PostComment;

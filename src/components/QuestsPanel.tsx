@@ -105,7 +105,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
       {
         droppedItem: null,
         leveledUp: false,
-        aviso: "▶ Missão começada! Treine de verdade e conclua no fim.",
+        aviso: "▶ Missão começada! Bora treinar! Conclua no fim.",
       }
     );
   }
@@ -120,7 +120,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
       {
         droppedItem: null,
         leveledUp: false,
-        aviso: "▶ Missão Extra começada! Treine de verdade e conclua no fim.",
+        aviso: "▶ Missão Extra começada! Bora treinar! Conclua no fim.",
       }
     );
   }
@@ -129,7 +129,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
     setProofBusy(true);
     setProofError(null);
     try {
-      // A foto não fica guardada no estado: só vale como prova (+20% XP).
+      // A foto não fica guardada no estado: só marca o bônus de foto (+20% XP).
       const url = await pickAndUploadPhoto("", "reportPhotos");
       if (url) setProofAttached(true);
     } catch (photoError) {
@@ -161,15 +161,15 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
       aviso: xpCapped
         ? "Você atingiu o limite de XP de treino de hoje. A missão contou para a ofensiva. Amanhã tem mais!"
         : proof
-          ? "✅ Treino verificado com foto: +20% de XP!"
+          ? "✅ Foto do treino: +20% de XP!"
           : undefined,
       share: {
         title: quest.titulo,
-        subtitle: `${proof ? "✅ Treino verificado • " : ""}${informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto}`,
+        subtitle: `${proof ? "✅ Com foto • " : ""}${informado ? `${quest.metaTexto} • Você fez: ${informado}` : quest.metaTexto}`,
         stats: [
           { label: "XP ganho", value: `+${xpAwarded}` },
           { label: "Moedas", value: `+${quest.moedasRecompensa} moedas` },
-          ...(proof ? [{ label: "Prova", value: "✅ Verificado" }] : []),
+          ...(proof ? [{ label: "Foto", value: "✅ Com foto" }] : []),
           { label: "Nível", value: String(nextState.nivel) },
         ],
       },
@@ -293,7 +293,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                   onPress={() =>
                     onShareCompleted({
                       title: quest.titulo,
-                      subtitle: `${quest.verifiedProof ? "✅ Treino verificado • " : ""}${quest.metaTexto}`,
+                      subtitle: `${quest.verifiedProof ? "✅ Com foto • " : ""}${quest.metaTexto}`,
                       stats: [
                         { label: "XP ganho", value: `+${quest.xpRecompensa}` },
                         { label: "Moedas", value: `+${quest.moedasRecompensa} moedas` },
@@ -341,7 +341,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                 >
                   <Text style={styles.proofBtnText}>
                     {proofAttached
-                      ? "✅ Foto anexada: +20% de XP e selo verificado"
+                      ? "✅ Foto anexada: +20% de XP"
                       : proofBusy
                         ? "Abrindo fotos…"
                         : "📷 Foto do treino (+20% XP)"}
@@ -377,7 +377,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                     </Pressable>
                     {isCurrent && (
                       <Text style={styles.hintText}>
-                        Treine de verdade e conclua no fim. Se já treinou, a espera para concluir é curtinha.
+                        Bora treinar! Conclua no fim.
                       </Text>
                     )}
                   </>
@@ -477,7 +477,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                   >
                     <Text style={styles.giantBtnText}>▶ COMEÇAR</Text>
                   </Pressable>
-                  <Text style={styles.hintText}>Treine de verdade e conclua no fim. Se já treinou, a espera é de 1 minuto.</Text>
+                  <Text style={styles.hintText}>Bora treinar! Conclua no fim.</Text>
                 </>
               ) : Date.now() - extraMission.startedAt < 60_000 ? (
                 <>
@@ -523,7 +523,7 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
       )}
       {extraMission?.status === "expired" && (
         <View style={styles.resultBox}>
-          <Text style={styles.warningText}>⭐ Missão Extra expirada. A penalidade já foi resolvida.</Text>
+          <Text style={styles.warningText}>⭐ Missão Extra expirou: -{extraMission.xpPenalty} XP.</Text>
         </View>
       )}
     </View>

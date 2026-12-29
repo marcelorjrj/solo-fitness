@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
+import { Animated, Modal, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
 import Svg, { Defs, Ellipse, LinearGradient as SvgLinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { HunterSprite } from "../components/HunterSprite";
-import { onAuthStateChanged, signOut, User } from "firebase/auth";
+import { onAuthStateChanged, signOut, updateProfile, User } from "firebase/auth";
 import { auth } from "../firebaseConfig";
 import { PlayerRPGState, createInitialPlayerState, getXpForNextLevel, getTotalEffectiveStats, getTotalXp, grantXpCoins, getHunterRankTitle as getRankFromSystem, RPGItem } from "../services/rpgSystem";
 import { loadAndSyncPlayerState, readCachedPlayerState, savePlayerState } from "../services/playerPersistence";
@@ -22,7 +22,8 @@ import { DuelPanel } from "../components/DuelPanel";
 import { InstallAppButton } from "../components/InstallAppButton";
 import { PremiumPanel } from "../components/PremiumPanel";
 import { isPremiumActive, PremiumGrant, subscribePremiumGrant } from "../services/premium";
-import { avatarFieldsFromPlayer, ensurePublicProfile, ensureSeedGuilds, GuildDoc, isBanActive, isMasterEmail, loadBan, loadGuilds, loadMyMemberships, UserBan } from "../services/community";
+import { avatarFieldsFromPlayer, ensurePublicProfile, ensureSeedGuilds, GuildDoc, isBanActive, isMasterEmail, loadBan, loadGuilds, loadMyMemberships, syncPrivateEmail, updatePublicProfile, UserBan } from "../services/community";
+import { friendlyDisplayName, hasChosenUsername, isEmailLike } from "../services/displayName";
 import { ProfessionalPanel, ProfessionalWorkspace } from "../components/ProfessionalPanel";
 import { ProfessionalProfile, subscribeMyProfessionalProfile } from "../services/professional";
 import { DropRewardBanner } from "../components/DropRewardBanner";
@@ -172,6 +173,8 @@ export function SoloRpgScreen() {
   const [professionalMode, setProfessionalMode] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [staffGuilds, setStaffGuilds] = useState<GuildDoc[]>([]);
+  const [publicName, setPublicName] = useState<string | null>(null);
+  const [usernameDraft, setUsernameDraft] = useState("");
   const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
   const syncingPrescriptionsRef = useRef(false);
@@ -295,10 +298,10 @@ export function SoloRpgScreen() {
     try {
       await savePlayerState(currentUser.uid, finalState);
       setCloudStatus("saved");
-      await syncRegionalRankingEntry(currentUser.uid, finalState, currentUser.displayName || currentUser.email || undefined);
+      await syncRegionalRankingEntry(currentUser.uid, finalState, friendlyDisplayName(finalState.username || currentUser.displayName, currentUser.email, currentUser.uid));
       void ensurePublicProfile({
         uid: currentUser.uid,
-        displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+        displayName: friendlyDisplayName(finalState.username || currentUser.displayName, currentUser.email, currentUser.uid),
         photoURL: currentUser.photoURL ?? null,
         regiao: finalState.regiao,
         nivel: finalState.nivel,
@@ -331,7 +334,7 @@ export function SoloRpgScreen() {
     partial: Pick<ShareMoment, "kind" | "title" | "subtitle" | "stats" | "accent">
   ): ShareMoment => ({
     ...partial,
-    playerName: currentUser?.displayName || currentUser?.email || "Caçador",
+    playerName: friendlyDisplayName(playerRef.current.username || currentUser?.displayName, currentUser?.email, currentUser?.uid),
     rankTitle: resolveHunterRankTitle(state.nivel),
     nivel: state.nivel,
     regiao: state.regiao,
@@ -364,7 +367,7 @@ export function SoloRpgScreen() {
       eventCategory: "guilda",
     });
     if (reconciled.notices.some((notice) => notice.includes("aprovado"))) {
-      recordActivity(currentUser.uid, currentUser.displayName, {
+      recordActivity(currentUser.uid, friendlyDisplayName(playerRef.current.username || currentUser.displayName, currentUser.email, currentUser.uid), {
         tipo: "treino",
         titulo: "Treino aprovado pelo professor",
         detalhe: reconciled.notices.find((notice) => notice.includes("aprovado")) || "",
@@ -421,6 +424,7 @@ export function SoloRpgScreen() {
       if (!currentUser) { const initial = createInitialPlayerState(); playerRef.current = initial; setPlayer(initial); setLoadingState(false); setSavingState(false); return; }
       setLoadingState(true);
       try {
+        void syncPrivateEmail(currentUser.uid, currentUser.email).catch(() => undefined);
         const currentBan = await loadBan(currentUser.uid).catch(() => null);
         setBan(isBanActive(currentBan) && !isMasterEmail(currentUser.email) ? currentBan : null);
         const cached = await readCachedPlayerState(currentUser.uid);
@@ -430,7 +434,7 @@ export function SoloRpgScreen() {
         playerRef.current = loaded.state;
         setPlayer(loaded.state); setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
-        void syncRegionalRankingEntry(currentUser.uid, loaded.state, currentUser.displayName || currentUser.email || undefined);
+        void syncRegionalRankingEntry(currentUser.uid, loaded.state, friendlyDisplayName(loaded.state.username || currentUser.displayName, currentUser.email, currentUser.uid));
         // Região vem da geolocalização (não é selecionável). Só detecta
         // direto se a pessoa já autorizou; senão, o Início explica antes
         // de pedir (card "Usar minha localização").
@@ -441,7 +445,7 @@ export function SoloRpgScreen() {
           await persistLocallyAndToCloud(nextState, currentUser, `Região detectada: ${detected.regiao}. Seu ranking agora é o daí.`);
           void ensurePublicProfile({
             uid: currentUser.uid,
-            displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+            displayName: friendlyDisplayName(playerRef.current.username || currentUser.displayName, currentUser.email, currentUser.uid),
             photoURL: currentUser.photoURL ?? null,
             regiao: detected.regiao,
             nivel: nextState.nivel,
@@ -454,7 +458,7 @@ export function SoloRpgScreen() {
         }).catch((geoError) => console.warn("[SoloRpgScreen] Geolocalização indisponível:", geoError));
         void ensurePublicProfile({
           uid: currentUser.uid,
-          displayName: currentUser.displayName || currentUser.email || `Caçador #${currentUser.uid.slice(0, 6)}`,
+          displayName: friendlyDisplayName(loaded.state.username || currentUser.displayName, currentUser.email, currentUser.uid),
           photoURL: currentUser.photoURL ?? null,
           regiao: loaded.state.regiao,
           nivel: loaded.state.nivel,
@@ -463,7 +467,7 @@ export function SoloRpgScreen() {
           weeklyXpWeekKey: weekKey(),
           streakDays: loaded.state.streakDays ?? 0,
           ...avatarFieldsFromPlayer(loaded.state),
-        }).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
+        }).then((profile) => setPublicName(profile.displayName)).catch((profileError) => console.warn("[SoloRpgScreen] Perfil público não sincronizado:", profileError));
         if (isMasterEmail(currentUser.email)) {
           void ensureSeedGuilds().catch((seedError) => console.warn("[SoloRpgScreen] Guildas iniciais não semeadas:", seedError));
         }
@@ -621,7 +625,7 @@ export function SoloRpgScreen() {
       trained: Boolean(feedback.share || feedback.activity),
     });
     if (user && feedback.activity) {
-      recordActivity(user.uid, user.displayName, feedback.activity);
+      recordActivity(user.uid, friendlyDisplayName(playerRef.current.username || user.displayName, user.email, user.uid), feedback.activity);
     }
   }, [persistLocallyAndToCloud, user, buildMoment, dropMoment]);
   const handleInventoryUpdate = useCallback(async (nextState: PlayerRPGState, feedback?: string) => {
@@ -676,7 +680,7 @@ export function SoloRpgScreen() {
       }));
       await persistLocallyAndToCloud(result.state, user, `Corrida salva: ${result.session.distanceKm.toFixed(2)} km • +${result.xpEarned} XP • ${runNames}${result.leveledUp ? " • NÍVEL AUMENTADO!" : ""}`, { trained: true, eventCategory: "corrida" });
       if (user) {
-        recordActivity(user.uid, user.displayName, {
+        recordActivity(user.uid, friendlyDisplayName(playerRef.current.username || user.displayName, user.email, user.uid), {
           tipo: "corrida",
           titulo: `Corrida de ${result.session.distanceKm.toFixed(2).replace(".", ",")} km`,
           detalhe: `Ritmo ${paceMinutes}:${String(paceSeconds).padStart(2, "0")}/km • Tempo ${durationMinutes}:${String(durationSeconds).padStart(2, "0")}`,
@@ -779,6 +783,25 @@ export function SoloRpgScreen() {
       setSystemBanner("Não conseguimos usar sua localização. Você pode tentar depois na aba Pessoas → Ranking.");
     }
   };
+
+  const saveUsername = async (raw: string) => {
+    if (!user) return;
+    const chosen = raw.trim().slice(0, 40);
+    if (chosen.length < 2 || isEmailLike(chosen)) {
+      setSystemBanner("Escolha um nome de usuário para continuar.");
+      return;
+    }
+    const name = chosen;
+    setPublicName(name);
+    setUsernameDraft("");
+    await updatePublicProfile(user.uid, { displayName: name }).catch(() => undefined);
+    await updateProfile(user, { displayName: name }).catch(() => undefined);
+    await persistLocallyAndToCloud(
+      { ...playerRef.current, username: name, usernamePromptDone: true, usernameChosen: true },
+      user,
+      `Nome salvo: ${name}`
+    );
+  };
   const handleLogout = async () => {
     if (savingState) { setSystemBanner("Aguarde o salvamento terminar antes de sair."); return; }
     try { await signOut(auth); } catch (error: unknown) { setSystemBanner(error instanceof Error ? error.message : "Erro ao sair da conta."); }
@@ -805,19 +828,60 @@ export function SoloRpgScreen() {
   const theme = TAB_THEMES[professionalMode ? "inicio" : activeTab];
   const effectiveStats = getTotalEffectiveStats(player);
   const rankTitle = resolveHunterRankTitle(player.nivel);
-  const displayName = user?.displayName || user?.email || (user?.uid ? `Caçador #${user.uid.slice(0, 6)}` : "Jogador");
+  const displayName = friendlyDisplayName(player.username || publicName || user?.displayName, user?.email, user?.uid);
+  const showUsernamePrompt = !!user && !loadingState && !hasChosenUsername({
+    username: player.username,
+    publicName,
+    authName: user.displayName,
+    email: user.email,
+    usernameChosen: player.usernameChosen,
+    isGoogle: user.providerData.some((provider) => provider.providerId === "google.com"),
+  });
   if (loadingState) return <SafeAreaView style={styles.container}><View style={styles.centerBox}><Text style={styles.alertTitle}>[ CARREGANDO STATUS DO JOGADOR... ]</Text></View></SafeAreaView>;
   if (ban) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.centerBox}>
-          <Text style={styles.alertTitle}>🚫 CONTA SUSPENSA</Text>
+          <Text style={styles.alertTitle}>⏸️ CONTA EM PAUSA</Text>
           <Text style={styles.rankSub}>
             {ban.bannedUntil
-              ? `Você está banido até ${new Date(ban.bannedUntil).toLocaleString()}.`
-              : "Você foi banido definitivamente do Solo Fitness."}
+              ? `Sua conta volta em ${new Date(ban.bannedUntil).toLocaleString()}.`
+              : "Sua conta está suspensa no Solo Fitness."}
           </Text>
           {!!ban.reason && <Text style={styles.rankSub}>Motivo: {ban.reason}</Text>}
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => void handleLogout()}>
+            <Text style={styles.logoutText}>Sair</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (showUsernamePrompt) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centerBox}>
+          <Text style={styles.welcomeTitle}>👋 Como quer ser chamado?</Text>
+          <Text style={styles.statLine}>
+            Escolha seu nome de usuário. Ele aparece no ranking, na guilda e no feed — seu e-mail não aparece para os outros caçadores.
+          </Text>
+          <TextInput
+            style={styles.usernameInput}
+            placeholder="Seu nome de usuário"
+            placeholderTextColor="#94A3B8"
+            value={usernameDraft}
+            onChangeText={setUsernameDraft}
+            maxLength={40}
+            autoCapitalize="words"
+            autoFocus
+          />
+          <Pressable
+            style={({ pressed }) => [styles.quickCard, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            onPress={() => void saveUsername(usernameDraft)}
+          >
+            <Text style={styles.quickTitle}>✓ Salvar nome e continuar</Text>
+          </Pressable>
           <TouchableOpacity style={styles.logoutBtn} onPress={() => void handleLogout()}>
             <Text style={styles.logoutText}>Sair</Text>
           </TouchableOpacity>
@@ -1187,7 +1251,7 @@ export function SoloRpgScreen() {
             ) : peopleMode === "pessoas" ? (
               <PeoplePanel uid={user.uid} displayName={displayName} regiao={player.regiao} nivel={player.nivel} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />
             ) : (
-              <RegionalRankingPanel uid={user.uid} nomeUsuario={user.displayName || user.email || undefined} player={player} onRegionDetected={handleRegionDetected} />
+              <RegionalRankingPanel uid={user.uid} nomeUsuario={displayName} player={player} onRegionDetected={handleRegionDetected} />
             )}
           </View>
         )}
@@ -1270,6 +1334,27 @@ export function SoloRpgScreen() {
                 <Text style={styles.menuBtnGhostText}>Agora não</Text>
               </Pressable>
             )}
+          </View>
+
+          <View style={styles.menuSection}>
+            <Text style={styles.menuBtnText}>✏️ Meu nome de usuário</Text>
+            <TextInput
+              style={styles.usernameInput}
+              placeholder={displayName}
+              placeholderTextColor="#94A3B8"
+              value={usernameDraft}
+              onChangeText={setUsernameDraft}
+              maxLength={40}
+              autoCapitalize="words"
+            />
+            <Pressable
+              style={({ pressed }) => [styles.menuBtn, pressed && styles.pressedBtn]}
+              accessibilityRole="button"
+              onPress={() => void saveUsername(usernameDraft).then(() => setShowMenu(false))}
+            >
+              <Text style={styles.menuBtnText}>✓ Salvar nome</Text>
+              <Text style={styles.menuDesc}>Aparece no ranking, na guilda e no feed. Seu e-mail não aparece.</Text>
+            </Pressable>
           </View>
 
           <PremiumPanel
@@ -1384,6 +1469,7 @@ const styles = StyleSheet.create({
   bannerText: { color: "#BAE6FD", fontSize: 15, lineHeight: 21, fontWeight: "700" },
 
   // Boas-vindas: 1 card curto
+  usernameInput: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: "rgba(56,189,248,0.55)", backgroundColor: "rgba(2,6,23,0.65)", color: "#FFFFFF", fontSize: 18, fontWeight: "700", paddingHorizontal: 14 },
   welcomeCard: { backgroundColor: "rgba(14,60,100,0.55)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 16, gap: 10 },
   welcomeTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "900" },
   quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },

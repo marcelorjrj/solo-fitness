@@ -29,9 +29,9 @@ export interface Quest {
   expiraEm?: number;
   /** Quanto a pessoa informou ter feito ao concluir (repetições/minutos). */
   resultadoInformado?: string;
-  /** Quando a pessoa apertou "Começar missão" (anti-burla: tempo mínimo). */
+  /** Quando a pessoa apertou "Começar missão" (tempo mínimo). */
   startedAt?: number;
-  /** Concluiu com foto de prova anexada (+20% XP, selo verificado). */
+  /** Concluiu com foto do treino anexada (+20% XP). */
   verifiedProof?: boolean;
 }
 
@@ -63,6 +63,12 @@ export interface PlayerRPGState {
   weeklyXp?: number;
   weeklyXpWeekKey?: string;
   onboardingDone?: boolean;
+  /** Nome de usuário escolhido (nunca o e-mail). */
+  username?: string;
+  /** Já viu o card de escolher nome de usuário. */
+  usernamePromptDone?: boolean;
+  /** Escolheu o nome de usuário de verdade (derivado do e-mail não conta). */
+  usernameChosen?: boolean;
   /** Loja: cosméticos comprados/equipados e consumíveis. */
   ownedCosmetics?: string[];
   equippedCosmetics?: Record<string, string>;
@@ -77,7 +83,7 @@ export interface PlayerRPGState {
   premiumRerollDateKey?: string;
   /** Pessoa já viu/dispensou o card que explica a localização. */
   locationPromptDismissed?: boolean;
-  /** Anti-burla: XP de treino ganho hoje e o dia (teto diário). */
+  /** Teto diário: XP de treino ganho hoje e o dia. */
   xpEarnedToday?: number;
   xpEarnedDateKey?: string;
   /** Teste Premium gratuito: fim (epoch ms) e se já foi usado. */
@@ -262,7 +268,7 @@ export function applyDailyPenaltyIfNeeded(state: PlayerRPGState): { nextState: P
     const novoValor = Math.max(1, valorAtual - reducao);
     const perdaReal = valorAtual - novoValor;
     nextStats[statAlvo] = novoValor;
-    mensagemSistema = `[AVISO DO SISTEMA] Desafio diário não concluído. Penalidade: -${perdaReal} em ${statAlvo.toUpperCase()}.`;
+    mensagemSistema = `Novo dia, novas missões! ${statAlvo.toUpperCase()} -${perdaReal}. Bora recuperar hoje.`;
   }
   return {
     nextState: { ...state, stats: nextStats, ultimoResetDiario: hoje, desafiosDiarios: generateDailyQuests(state.nivel) },
@@ -295,7 +301,7 @@ export function completeQuestWithRewards(
   const multiplicadorRapido = isInstant && dentroDoPrazo ? 1.5 : 1;
   const chanceFinal = Math.min(0.95, targetQuest.chanceDropBase * multiplicadorRapido);
   const droppedItem = Math.random() <= chanceFinal ? rollItemDrop(targetQuest.categoria, multiplicadorRapido) : null;
-  // Foto de prova vale +20% de XP; o teto diário limita o total do dia.
+  // Foto do treino vale +20% de XP; o teto diário limita o total do dia.
   const proofBonus = options?.proof ? Math.round(targetQuest.xpRecompensa * 0.2) : 0;
   const cap = applyDailyXpCap(state, targetQuest.xpRecompensa + proofBonus);
   let nivel = state.nivel;

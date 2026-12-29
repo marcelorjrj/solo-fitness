@@ -21,6 +21,7 @@ import {
   loadAllBans,
   loadBlockedUids,
   loadConnections,
+  loadMasterEmails,
   loadMessages,
   loadMyMemberships,
   loadReports,
@@ -38,6 +39,7 @@ import {
   updatePublicProfile,
 } from "../services/community";
 import { pickAndUploadPhoto } from "../services/photoUpload";
+import { friendlyDisplayName } from "../services/displayName";
 import { ProfileActivityModal, ProfileSummary } from "./ProfileActivityModal";
 import {
   grantPremium,
@@ -85,6 +87,8 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [inviteInput, setInviteInput] = useState("");
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [premiumGrants, setPremiumGrants] = useState<PremiumGrant[]>([]);
+  // E-mails privados: só o master carrega (regras de users/); nunca público.
+  const [masterEmails, setMasterEmails] = useState<Record<string, string>>({});
   // Confirmação em dois toques: guarda `${uid}:${ação}` aguardando o 2º toque.
   const [confirmPremium, setConfirmPremium] = useState<string | null>(null);
   const [showProfile, setShowProfile] = useState(false);
@@ -117,6 +121,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
         setReports(await loadReports().catch(() => [] as UserReport[]));
         setBans(await loadAllBans().catch(() => [] as UserBan[]));
         setPremiumGrants(await loadAllPremiumGrants().catch(() => [] as PremiumGrant[]));
+        setMasterEmails(await loadMasterEmails().catch(() => ({} as Record<string, string>)));
       }
       const me = people.find((person) => person.uid === uid);
       if (me) {
@@ -167,7 +172,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
 
   const saveMyProfile = () =>
     run(async () => {
-      const name = myName.trim() || displayName;
+      const name = friendlyDisplayName(myName.trim() || displayName, auth.currentUser?.email, uid);
       const photoURL = myPhoto.trim() || null;
       await updatePublicProfile(uid, { displayName: name, photoURL });
       if (auth.currentUser) {
@@ -238,7 +243,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
         <>
         <Text style={styles.body}>Nome de usuário</Text>
         {myName.includes("@") ? (
-          <Text style={styles.muted}>Seu nome ainda é o seu e-mail. Escolha um nome de caçador para aparecer no ranking, no feed e na guilda.</Text>
+          <Text style={styles.muted}>Escolha um nome de caçador para aparecer no ranking, no feed e na guilda.</Text>
         ) : null}
         <TextInput style={styles.input} placeholder="Ex.: Caçador das Sombras" placeholderTextColor="#64748B" value={myName} onChangeText={setMyName} maxLength={40} />
         <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} disabled={saving} onPress={() => void saveMyProfile()}>
@@ -253,7 +258,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
               const url = await pickAndUploadPhoto(uid, "profilePhotos");
               if (url) {
                 setMyPhoto(url);
-                await updatePublicProfile(uid, { displayName: myName.trim() || displayName, photoURL: url });
+                await updatePublicProfile(uid, { displayName: friendlyDisplayName(myName.trim() || displayName, auth.currentUser?.email, uid), photoURL: url });
                 if (auth.currentUser) {
                   await updateProfile(auth.currentUser, { photoURL: url }).catch(() => undefined);
                 }
@@ -433,6 +438,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       regiao: person.regiao,
                       professorVerificado: person.professorVerificado === true,
                       premium: master && isPremiumActive(premiumGrants.find((entry) => entry.uid === person.uid)),
+                      masterEmail: master ? masterEmails[person.uid] ?? null : null,
                       avatar: {
                         sexo: person.avatarSexo,
                         aura: person.avatarAura,
@@ -451,6 +457,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                 )}
                 <View style={styles.personInfo}>
                   <Text style={styles.body} numberOfLines={1}>{person.displayName}</Text>
+                  {master && !!masterEmails[person.uid] && (
+                    <Text style={styles.muted} numberOfLines={1}>📧 {masterEmails[person.uid]}</Text>
+                  )}
                   <Text style={styles.muted}>
                     {person.regiao || "Sem região"} • Nv. {person.nivel}
                     {person.professorVerificado ? " • ✅ Professor verificado" : ""}
@@ -543,9 +552,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       <TouchableOpacity
                         style={styles.smallButton}
                         disabled={saving}
-                        onPress={() => void run(() => unbanUser(person.uid), `${person.displayName} desbanido.`)}
+                        onPress={() => void run(() => unbanUser(person.uid), `${person.displayName} reativado.`)}
                       >
-                        <Text style={styles.smallButtonText}>Desbanir</Text>
+                        <Text style={styles.smallButtonText}>Reativar</Text>
                       </TouchableOpacity>
                     ) : (
                       <TouchableOpacity
@@ -553,7 +562,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                         disabled={saving}
                         onPress={() => { setBanning(person); setBanReason(""); }}
                       >
-                        <Text style={styles.ghostText}>Banir</Text>
+                        <Text style={styles.ghostText}>Suspender</Text>
                       </TouchableOpacity>
                     );
                   })()}
@@ -717,7 +726,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
         <View style={styles.card}>
           <Text style={styles.cardTitle}>DENUNCIAR {reporting.displayName.toUpperCase()}</Text>
           <Text style={styles.muted}>
-            Conte o que aconteceu. Se vocês conversaram no app, as últimas mensagens vão anexadas como prova.
+            Conte o que aconteceu. Se vocês conversaram no app, as últimas mensagens vão como anexos.
           </Text>
           <TextInput
             style={[styles.input, styles.messageInput]}
@@ -729,7 +738,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           />
           <TextInput
             style={styles.input}
-            placeholder="Link de uma foto/print como prova (opcional)"
+            placeholder="Link de uma foto/print para anexar (opcional)"
             placeholderTextColor="#64748B"
             autoCapitalize="none"
             value={reportPhoto}
@@ -743,7 +752,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
               void run(async () => {
                 const url = await pickAndUploadPhoto(uid, "reportPhotos");
                 if (url) setReportPhoto(url);
-              }, "Foto da prova anexada.")
+              }, "Foto anexada.")
             }
           >
             <Text style={styles.smallButtonText}>📷 Anexar foto/print do aparelho</Text>
@@ -761,7 +770,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                     .catch(() => [] as string[]);
                   await reportUser(uid, reporting.uid, reportText.trim(), reportPhoto.trim() || null, evidence);
                   setReporting(null);
-                }, "Denúncia enviada com as provas. Obrigado por avisar.")
+                }, "Denúncia enviada com os anexos. Obrigado por avisar.")
               }
             >
               <Text style={styles.primaryText}>Enviar denúncia</Text>
@@ -775,10 +784,10 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
 
       {master && banning && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>BANIR {banning.displayName.toUpperCase()}</Text>
+          <Text style={styles.cardTitle}>SUSPENDER {banning.displayName.toUpperCase()}</Text>
           <TextInput
             style={styles.input}
-            placeholder="Motivo do banimento (a pessoa vê)"
+            placeholder="Motivo da suspensão (a pessoa vê)"
             placeholderTextColor="#64748B"
             value={banReason}
             onChangeText={setBanReason}
@@ -796,9 +805,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                 disabled={saving}
                 onPress={() =>
                   void run(async () => {
-                    await banUser(banning.uid, option.hours, banReason.trim() || "Violação das regras do app.");
+                    await banUser(banning.uid, option.hours, banReason.trim() || "Conta suspensa pelo master.");
                     setBanning(null);
-                  }, `${banning.displayName} banido por ${option.label}.`)
+                  }, `${banning.displayName} suspenso por ${option.label}.`)
                 }
               >
                 <Text style={styles.smallButtonText}>{option.label}</Text>
@@ -809,9 +818,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
               disabled={saving}
               onPress={() =>
                 void run(async () => {
-                  await banUser(banning.uid, null, banReason.trim() || "Violação das regras do app.");
+                  await banUser(banning.uid, null, banReason.trim() || "Conta suspensa pelo master.");
                   setBanning(null);
-                }, `${banning.displayName} banido definitivamente.`)
+                }, `${banning.displayName} suspenso.`)
               }
             >
               <Text style={styles.dangerText}>Definitivo</Text>

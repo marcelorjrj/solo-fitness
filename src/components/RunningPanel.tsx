@@ -126,13 +126,13 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
         const accuracy = position.coords.accuracy;
         if (!Number.isFinite(position.coords.latitude) || !Number.isFinite(position.coords.longitude) ||
             !Number.isFinite(accuracy) || (accuracy as number) > 30) {
-          setNotice("Ponto GPS ignorado: precisão acima de 30 m ou coordenadas inválidas.");
+          setNotice("Sinal de GPS fraco neste ponto; seguimos com os próximos.");
           return;
         }
         setGpsAvailable(true);
         setSource("gps");
         sourceRef.current = "gps";
-        setNotice("GPS ativo. Saltos com baixa precisão ou velocidade impossível são ignorados.");
+        setNotice("GPS ativo. Pontos com baixa precisão são ajustados automaticamente.");
         const previous = lastPositionRef.current;
         lastPositionRef.current = position;
         if (!previous) return;
@@ -141,7 +141,7 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
         if (!Number.isFinite(meters) || meters < 5) return;
         const speedKmh = meters / deltaSeconds * 3.6;
         if (speedKmh > RUN_MAX_SPEED_KMH) {
-          setNotice(`Trecho GPS descartado: velocidade estimada acima de ${RUN_MAX_SPEED_KMH} km/h.`);
+          setNotice("Ponto GPS ajustado para manter a distância certinha.");
           lastPositionRef.current = null;
           return;
         }
