@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
   completeBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", textAlign: "center" },
   proofBtn: { borderWidth: 1, borderColor: "#34D399", borderRadius: 8, paddingVertical: 13, paddingHorizontal: 10, alignItems: "center" },
   proofBtnText: { color: "#6EE7B7", fontSize: 14, fontWeight: "800", textAlign: "center" },
-  shareBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, marginTop: 6 },
+  shareBtn: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, marginTop: 6, justifyContent: "center", minHeight: 48 },
   shareBtnText: { color: "#67E8F9", fontSize: 12, fontWeight: "800" },
   confirmBox: { gap: 8, marginTop: 4 },
   input: { backgroundColor: "#0F172A", borderWidth: 1, borderColor: "#334155", borderRadius: 7, paddingHorizontal: 11, paddingVertical: 9, color: "#FFFFFF", fontSize: 14 },

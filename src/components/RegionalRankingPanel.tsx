@@ -177,7 +177,7 @@ export function RegionalRankingPanel({
       regiao: item.regiao,
       professorVerificado: pub?.professorVerificado === true,
       avatar: pub
-        ? { sexo: pub.avatarSexo, aura: pub.avatarAura, equipados: pub.avatarEquipados }
+        ? { sexo: pub.avatarSexo, aura: pub.avatarAura, equipados: pub.avatarEquipados, avatarCosmeticos: pub.avatarCosmeticos }
         : null,
     });
   };
@@ -242,7 +242,36 @@ export function RegionalRankingPanel({
       ) : erro ? (
         <Text style={styles.errorText}>{erro}</Text>
       ) : entries.length === 0 ? (
-        <Text style={styles.mutedText}>Nenhum jogador registrado nesta região ainda. Você é o primeiro!</Text>
+        <View style={{ gap: 8 }}>
+          <Text style={styles.mutedText}>
+            Nenhum jogador registrado nesta região ainda. Você é o primeiro! Complete uma missão
+            para aparecer no ranking e convide a galera da cidade para disputar com você. 🏆
+          </Text>
+          <TouchableOpacity
+            style={styles.locateBtn}
+            onPress={() =>
+              void shareMoment({
+                kind: "conquista",
+                playerName: nomeUsuario || "Caçador",
+                rankTitle: getHunterRankTitle(player.nivel),
+                nivel: player.nivel,
+                regiao: player.regiao,
+                title: `Sou o primeiro caçador de ${player.regiao}!`,
+                subtitle: "Entra no Solo Fitness e disputa o ranking da cidade comigo.",
+                stats: [
+                  { label: "Cidade", value: player.regiao },
+                  { label: "Nível", value: String(player.nivel) },
+                ],
+                accent: "#FBBF24",
+              }).catch(() => undefined)
+            }
+          >
+            <Text style={styles.locateText}>📣 Convidar a galera da cidade</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.locateBtn} onPress={carregarRanking}>
+            <Text style={styles.locateText}>Atualizar ranking</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <View style={styles.listBox}>
           {entries.map((item, idx) => {
@@ -269,6 +298,7 @@ export function RegionalRankingPanel({
         </View>
       )}
       <ProfileActivityModal
+        viewerUid={uid}
         profile={selectedProfile}
         onClose={() => setSelectedProfile(null)}
         footer={
@@ -291,11 +321,11 @@ const styles = StyleSheet.create({
   container: { backgroundColor: "rgba(6,40,28,0.72)", borderColor: "rgba(52,211,153,0.45)", borderWidth: 1, borderRadius: 10, padding: 12, gap: 10 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
+  refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, minHeight: 48, justifyContent: "center" },
   disabledBtn: { opacity: 0.55 },
   refreshText: { color: "#38BDF8", fontSize: 12, fontWeight: "700" },
   subLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
-  locateBtn: { alignSelf: "flex-start", backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  locateBtn: { alignSelf: "flex-start", backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7, minHeight: 48, justifyContent: "center" },
   locateText: { color: "#ECFEFF", fontSize: 12, fontWeight: "800" },
   centerBox: { alignItems: "center", gap: 6, paddingVertical: 12 },
   mutedText: { color: "#9CA3AF", fontSize: 12 },
@@ -303,7 +333,7 @@ const styles = StyleSheet.create({
   listBox: { gap: 8, marginTop: 4 },
   rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 8, padding: 10 },
   rowCardMe: { borderColor: "#38BDF8", backgroundColor: "#172554" },
-  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
+  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 48 },
   nameBox: { flex: 1, minWidth: 0 },
   posText: { color: "#FBBF24", fontSize: 15, fontWeight: "800", width: 28 },
   nameText: { color: "#F9FAFB", fontSize: 14, fontWeight: "700" },
@@ -313,9 +343,9 @@ const styles = StyleSheet.create({
   xpText: { color: "#34D399", fontSize: 11, fontWeight: "700" },
   friendNotice: { color: "#67E8F9", fontSize: 12 },
   friendRow: { flexDirection: "row", gap: 6, marginTop: 6 },
-  friendBtn: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, marginTop: 6 },
+  friendBtn: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, marginTop: 6, minHeight: 48, justifyContent: "center" },
   friendBtnText: { color: "#ECFEFF", fontSize: 11, fontWeight: "800" },
-  friendGhost: { paddingHorizontal: 6, paddingVertical: 6, marginTop: 6 },
+  friendGhost: { paddingHorizontal: 6, paddingVertical: 6, marginTop: 6, minHeight: 48, justifyContent: "center" },
   friendGhostText: { color: "#94A3B8", fontSize: 11, fontWeight: "700" },
   friendState: { color: "#34D399", fontSize: 11, fontWeight: "800", marginTop: 6 },
   tapHint: { color: "#6EE7B7", fontSize: 11, fontWeight: "700", marginTop: 2 },

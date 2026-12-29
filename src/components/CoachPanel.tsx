@@ -26,8 +26,13 @@ import {
   loadMyPrescriptions,
   savePrescriptionExecution,
   submitPrescriptionReview,
+  deleteWorkoutTemplate,
+  loadWorkoutTemplates,
+  saveWorkoutTemplate,
+  WorkoutTemplate,
 } from "../services/prescribedWorkout";
 import { DropRewardBanner } from "./DropRewardBanner";
+import { loadRecentActivities, relativeDay } from "../services/activities";
 import { auth } from "../firebaseConfig";
 import {
   canPrescribe,
@@ -185,6 +190,10 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guildKind, setGuildKind] = useState<"academia" | "comunidade">("academia");
+  const [templates, setTemplates] = useState<WorkoutTemplate[]>([]);
+  const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<string | null>(null);
+  /** Última atividade registrada de cada aluno (null = nenhuma encontrada). */
+  const [lastActivityByUid, setLastActivityByUid] = useState<Record<string, number | null>>({});
 
   const availableExercises = useMemo(
     () => filterExercises({ nivel: 50, contexto: context, equipamento: equipment }),
@@ -272,14 +281,27 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
               });
             }
           });
-        setHunters([...byUid.values()].sort((a, b) => a.name.localeCompare(b.name)));
+        const hunterList = [...byUid.values()].sort((a, b) => a.name.localeCompare(b.name));
+        setHunters(hunterList);
         if (canCoach) {
+          setTemplates(await loadWorkoutTemplates(uid).catch(() => [] as WorkoutTemplate[]));
+          // Aderência: última atividade de cada aluno (limitado p/ não pesar).
+          const alunos = hunterList.filter((hunter) => hunter.uid !== uid).slice(0, 40);
+          const lastActivities = await Promise.all(
+            alunos.map(async (hunter) => {
+              const recent = await loadRecentActivities(hunter.uid, 1).catch(() => []);
+              return [hunter.uid, recent[0]?.createdAt ?? null] as const;
+            })
+          );
+          setLastActivityByUid(Object.fromEntries(lastActivities));
           setMyPrescriptions(await loadMyPrescriptions(uid).catch(() => []));
           const queue = await loadGuildReviews(guild.guildId, uid);
           setPendingReviews(queue.pending);
           onPendingReviewsChange?.(queue.pending.length);
           setEvaluatedReviews(queue.evaluated);
         } else {
+          setTemplates([]);
+          setLastActivityByUid({});
           setMyPrescriptions([]);
           setPendingReviews([]);
           setEvaluatedReviews([]);
@@ -388,6 +410,64 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
       await refresh();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Falha ao enviar a série.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    if (saving) return;
+    if (!title.trim() || draftExercises.length === 0) {
+      setError("Monte a série (título + exercícios) antes de salvar como modelo.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await saveWorkoutTemplate({
+        coachUid: uid,
+        nome: title.trim(),
+        objetivo: objective.trim() || undefined,
+        exercicios: draftExercises,
+      });
+      setTemplates(await loadWorkoutTemplates(uid).catch(() => templates));
+      setNotice(`Modelo "${title.trim()}" salvo! Use em outros alunos quando quiser.`);
+    } catch (templateError) {
+      setError(templateError instanceof Error ? templateError.message : "Não consegui salvar o modelo.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyTemplate = (template: WorkoutTemplate) => {
+    setTitle(template.nome);
+    setObjective(template.objetivo ?? "");
+    // Cópia para editar sem alterar o modelo salvo.
+    setDraftExercises(
+      template.exercicios.map((item) => ({ ...item, exercise: { ...item.exercise } }))
+    );
+    setError(null);
+    setNotice(
+      selectedHunter
+        ? `Modelo "${template.nome}" aplicado para ${selectedHunter.name}. Confira e envie a prescrição.`
+        : `Modelo "${template.nome}" aplicado. Agora escolha o aluno na lista acima e envie.`
+    );
+  };
+
+  const handleDeleteTemplate = async (template: WorkoutTemplate) => {
+    if (confirmDeleteTemplateId !== template.id) {
+      setConfirmDeleteTemplateId(template.id);
+      return;
+    }
+    setConfirmDeleteTemplateId(null);
+    setSaving(true);
+    try {
+      await deleteWorkoutTemplate(template.id);
+      setTemplates((current) => current.filter((entry) => entry.id !== template.id));
+      setNotice(`Modelo "${template.nome}" excluído.`);
+    } catch {
+      setError("Não consegui excluir o modelo agora.");
     } finally {
       setSaving(false);
     }
@@ -598,6 +678,48 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           </View>
 
           <View style={styles.card}>
+            <Text style={styles.cardTitle}>👀 ADERÊNCIA DOS ALUNOS</Text>
+            <Text style={styles.muted}>
+              Quem treinou nesta semana e quem sumiu há 7 dias ou mais (pela última atividade
+              registrada no app).
+            </Text>
+            {hunters.filter((hunter) => hunter.uid !== uid).length === 0 ? (
+              <Text style={styles.muted}>
+                Nenhum aluno na guilda ainda. Convide a turma com o cartaz da guilda!
+              </Text>
+            ) : (
+              [...hunters]
+                .filter((hunter) => hunter.uid !== uid)
+                .sort(
+                  (a, b) =>
+                    (lastActivityByUid[a.uid] ?? 0) - (lastActivityByUid[b.uid] ?? 0)
+                )
+                .map((hunter) => {
+                  const lastAt = lastActivityByUid[hunter.uid] ?? null;
+                  const sumiu = !lastAt || Date.now() - lastAt >= 7 * 86_400_000;
+                  return (
+                    <TouchableOpacity
+                      key={hunter.uid}
+                      style={styles.hunterRow}
+                      onPress={() => setSelectedHunter(hunter)}
+                    >
+                      <Text style={styles.body}>
+                        {sumiu ? "😴" : "🔥"} {hunter.name}
+                      </Text>
+                      <Text style={sumiu ? styles.adherenceGone : styles.adherenceOk}>
+                        {lastAt
+                          ? sumiu
+                            ? `Sumiu — último treino ${relativeDay(lastAt)}. Toque para prescrever e chamar de volta!`
+                            : `Treinou esta semana (${relativeDay(lastAt)}) ✓`
+                          : "Sem treino registrado ainda. Toque para prescrever a primeira série!"}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+            )}
+          </View>
+
+          <View style={styles.card}>
             <Text style={styles.cardTitle}>MONTAR SÉRIE PRESCRITA</Text>
             <TextInput style={styles.input} placeholder="Título da série" placeholderTextColor="#64748B" value={title} onChangeText={setTitle} />
             <TextInput style={styles.input} placeholder="Objetivo/orientação geral" placeholderTextColor="#64748B" value={objective} onChangeText={setObjective} />
@@ -662,6 +784,60 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
             <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} onPress={() => void sendPrescription()} disabled={saving}>
               <Text style={styles.primaryText}>{saving ? "ENVIANDO…" : "ENVIAR PRESCRIÇÃO"}</Text>
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>📋 MODELOS DE SÉRIE • {templates.length}</Text>
+            <Text style={styles.muted}>
+              Salve a série que você montou acima como modelo e aplique em outros alunos sem
+              montar tudo de novo.
+            </Text>
+            <TouchableOpacity
+              style={[styles.secondaryButton, (saving || !title.trim() || draftExercises.length === 0) && styles.disabled]}
+              disabled={saving || !title.trim() || draftExercises.length === 0}
+              onPress={() => void handleSaveTemplate()}
+            >
+              <Text style={styles.buttonText}>
+                {title.trim() && draftExercises.length
+                  ? `💾 Salvar "${title.trim()}" como modelo`
+                  : "💾 Salvar série atual como modelo (monte a série acima)"}
+              </Text>
+            </TouchableOpacity>
+            {templates.length ? (
+              templates.map((template) => (
+                <View key={template.id} style={styles.hunterRow}>
+                  <Text style={styles.body}>{template.nome}</Text>
+                  <Text style={styles.muted}>
+                    {template.exercicios.length} exercícios
+                    {template.objetivo ? ` • ${template.objetivo}` : ""}
+                  </Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity
+                      style={styles.secondaryButton}
+                      disabled={saving}
+                      onPress={() => applyTemplate(template)}
+                    >
+                      <Text style={styles.buttonText}>
+                        {selectedHunter ? `Aplicar para ${selectedHunter.name}` : "Aplicar modelo"}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.secondaryButton}
+                      disabled={saving}
+                      onPress={() => void handleDeleteTemplate(template)}
+                    >
+                      <Text style={styles.buttonText}>
+                        {confirmDeleteTemplateId === template.id ? "Confirmar exclusão?" : "Excluir"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>
+                Nenhum modelo salvo ainda. Monte uma série acima e toque em salvar como modelo.
+              </Text>
+            )}
           </View>
 
           <View style={styles.card}>
@@ -1138,9 +1314,9 @@ const styles = StyleSheet.create({
   exerciseEditor: { gap: 8, padding: 10, backgroundColor: "#101D30", borderRadius: 8 },
   hunterRow: { gap: 5, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: "#1E293B" },
   selected: { borderColor: "#22D3EE", borderWidth: 1, borderRadius: 6, paddingHorizontal: 8 },
-  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, flexGrow: 1 },
+  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, flexGrow: 1, minHeight: 48 },
   primaryText: { color: "#06101B", fontSize: 12, fontWeight: "900" },
-  secondaryButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 10, borderRadius: 7, alignItems: "center" },
+  secondaryButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 10, borderRadius: 7, alignItems: "center", justifyContent: "center", minHeight: 48 },
   approveButton: { backgroundColor: "#34D399", padding: 11, borderRadius: 7, flexGrow: 1, alignItems: "center" },
   adjustButton: { borderWidth: 1, borderColor: "#F59E0B", padding: 11, borderRadius: 7, alignItems: "center" },
   adjustText: { color: "#FDE68A", fontSize: 12, fontWeight: "900" },
@@ -1183,4 +1359,6 @@ const styles = StyleSheet.create({
   sectionBtnText: { color: "#CBD5E1", fontSize: 12, fontWeight: "800" },
   sectionBtnTextActive: { color: "#ECFEFF" },
   replaceNotice: { color: "#FDE68A", fontSize: 12, lineHeight: 18 },
+  adherenceOk: { color: "#34D399", fontSize: 12, fontWeight: "700", lineHeight: 17 },
+  adherenceGone: { color: "#FBBF24", fontSize: 12, fontWeight: "700", lineHeight: 17 },
 });

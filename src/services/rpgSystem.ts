@@ -80,6 +80,19 @@ export interface PlayerRPGState {
   /** Anti-burla: XP de treino ganho hoje e o dia (teto diário). */
   xpEarnedToday?: number;
   xpEarnedDateKey?: string;
+  /** Teste Premium gratuito: fim (epoch ms) e se já foi usado. */
+  premiumTrialUntil?: number;
+  premiumTrialUsed?: boolean;
+  /** Hora típica de treino (0-23), aprendida dos treinos concluídos. */
+  typicalWorkoutHour?: number;
+  /** Última hora de treino observada (amostra p/ atualizar a típica). */
+  lastWorkoutHourSample?: number;
+  /** Selo da temporada mensal já conquistado (ex.: "2026-12"). */
+  seasonSeal?: string;
+  /** Mês ("AAAA-MM") da última recompensa de temporada resgatada. */
+  seasonRewardClaimedMonth?: string;
+  /** Dia ("AAAA-MM-DD") em que o aviso de ofensiva quebrada já foi mostrado. */
+  streakBrokenNoticeDate?: string;
 }
 
 const ALL_STATS: StatType[] = ["forca", "agilidade", "resistencia", "vitalidade"];
@@ -126,6 +139,33 @@ export function questMinSeconds(quest: Pick<Quest, "categoria" | "metaTexto">): 
 
 export function getXpForNextLevel(nivel: number): number {
   return Math.round(100 * Math.pow(1.25, Math.max(0, nivel - 1)));
+}
+
+/** Alias curto de getXpForNextLevel (XP necessário p/ sair do nível). */
+export const xpForLevel = getXpForNextLevel;
+
+/** Ordem da raridade: comum 0 < raro 1 < épico 2 < lendário 3 (-1 se desconhecida). */
+export function rarityRank(raridade: ItemRarity | string): number {
+  const ranks: Record<string, number> = { comum: 0, raro: 1, epico: 2, lendario: 3 };
+  return ranks[raridade] ?? -1;
+}
+
+/** CNPJ com conferência dos dois dígitos verificadores (aceita formatado). */
+export function validateCnpjDigits(cnpj: string): boolean {
+  const digits = String(cnpj ?? "").replace(/\D/g, "");
+  if (digits.length !== 14) return false;
+  if (/^(\d)\1{13}$/.test(digits)) return false;
+  const checkDigit = (length: number): number => {
+    let sum = 0;
+    let weight = length - 7;
+    for (let i = 0; i < length; i += 1) {
+      sum += Number(digits[i]) * weight;
+      weight = weight === 2 ? 9 : weight - 1;
+    }
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return checkDigit(12) === Number(digits[12]) && checkDigit(13) === Number(digits[13]);
 }
 
 export function getWorkoutMultiplier(nivel: number): number {

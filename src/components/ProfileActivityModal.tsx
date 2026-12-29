@@ -16,6 +16,7 @@ import {
   safeDisplayName,
 } from "../services/activities";
 import { HunterSprite, PublicAvatarLook } from "./HunterSprite";
+import { reportUser } from "../services/community";
 
 export interface ProfileSummary {
   uid: string;
@@ -34,16 +35,21 @@ interface Props {
   onClose: () => void;
   /** Ação opcional embaixo (ex.: Adicionar / Amigos), montada por quem chama. */
   footer?: React.ReactNode;
+  /** Quem está vendo o perfil; libera "Denunciar XP suspeito" (nunca no próprio perfil). */
+  viewerUid?: string;
 }
 
 /**
  * Popup do perfil: avatar do caçador, nome, nível, região, selos
  * e as últimas 3 atividades. Nunca mostra e-mail.
  */
-export function ProfileActivityModal({ profile, onClose, footer }: Props) {
+export function ProfileActivityModal({ profile, onClose, footer, viewerUid }: Props) {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [confirmReport, setConfirmReport] = useState(false);
+  const [reportSent, setReportSent] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -51,6 +57,8 @@ export function ProfileActivityModal({ profile, onClose, footer }: Props) {
     setLoading(true);
     setErro(null);
     setActivities([]);
+    setConfirmReport(false);
+    setReportSent(false);
     loadRecentActivities(profile.uid, 3)
       .then((list) => {
         if (!cancelled) setActivities(list);
@@ -140,6 +148,45 @@ export function ProfileActivityModal({ profile, onClose, footer }: Props) {
               ))
             )}
 
+            {viewerUid && viewerUid !== profile.uid &&
+              (reportSent ? (
+                <Text style={styles.reportSent}>
+                  Denúncia de XP suspeito enviada. O master vai conferir. ✓
+                </Text>
+              ) : (
+                <TouchableOpacity
+                  style={styles.reportBtn}
+                  disabled={reportBusy}
+                  accessibilityLabel="Denunciar XP suspeito deste caçador"
+                  onPress={() => {
+                    if (!confirmReport) {
+                      setConfirmReport(true);
+                      return;
+                    }
+                    setReportBusy(true);
+                    reportUser(
+                      viewerUid,
+                      profile.uid,
+                      "XP suspeito: evolução rápida demais para conferir.",
+                      null,
+                      [],
+                      { kind: "xp_suspeito" }
+                    )
+                      .then(() => setReportSent(true))
+                      .catch(() => setErro("Não consegui enviar a denúncia agora."))
+                      .finally(() => setReportBusy(false));
+                  }}
+                >
+                  <Text style={styles.reportBtnText}>
+                    {reportBusy
+                      ? "Enviando…"
+                      : confirmReport
+                        ? "Confirmar denúncia de XP suspeito?"
+                        : "🚨 Denunciar XP suspeito"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+
             {footer}
           </ScrollView>
         </View>
@@ -169,7 +216,7 @@ const styles = StyleSheet.create({
   },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   sheetTitle: { color: "#A7F3D0", fontSize: 14, fontWeight: "900", letterSpacing: 0.6, flex: 1, minWidth: 0 },
-  closeBtn: { backgroundColor: "#065F46", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8 },
+  closeBtn: { backgroundColor: "#065F46", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8, minHeight: 48, justifyContent: "center" },
   closeText: { color: "#ECFDF5", fontSize: 13, fontWeight: "900" },
   content: { gap: 10, paddingBottom: 4 },
   profileRow: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -206,4 +253,16 @@ const styles = StyleSheet.create({
   activityDetail: { color: "#CBD5E1", fontSize: 12, lineHeight: 16 },
   activityMeta: { color: "#94A3B8", fontSize: 12, lineHeight: 16 },
   activityXp: { color: "#FBBF24", fontSize: 14, fontWeight: "900", flexShrink: 0 },
+  reportBtn: {
+    minHeight: 48,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "rgba(248,113,113,0.65)",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  reportBtnText: { color: "#FCA5A5", fontSize: 13, fontWeight: "900" },
+  reportSent: { color: "#6EE7B7", fontSize: 13, fontWeight: "800", lineHeight: 18 },
 });

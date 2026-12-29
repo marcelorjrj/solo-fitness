@@ -20,9 +20,17 @@ export interface ShareMoment {
   accent?: string;
   /** Selo ⭐ PREMIUM no cartão (benefício Premium). */
   premium?: boolean;
+  /** Código de convite de quem compartilha (entra no link como ?convite=CODIGO). */
+  inviteCode?: string;
 }
 
 export const APP_LINK = "https://marcelorjrj.github.io/solo-fitness/";
+
+/** Link do app; com código de convite, vira APP_LINK + "?convite=CODIGO". */
+export function buildShareLink(inviteCode?: string | null): string {
+  const code = inviteCode?.trim();
+  return code ? `${APP_LINK}?convite=${encodeURIComponent(code)}` : APP_LINK;
+}
 
 const KIND_LABEL: Record<ShareKind, string> = {
   treino: "TREINO CONCLUÍDO",
@@ -41,7 +49,7 @@ export function buildShareText(moment: ShareMoment): string {
     `${moment.title} — ${moment.subtitle}`,
     stats,
     `${moment.premium ? "⭐ PREMIUM • " : ""}${moment.playerName} • ${moment.rankTitle} • Nível ${moment.nivel}${moment.regiao ? ` • ${moment.regiao}` : ""}`,
-    `Treine, evolua e suba de rank: ${APP_LINK}`,
+    `Treine, evolua e suba de rank: ${buildShareLink(moment.inviteCode)}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -189,17 +197,20 @@ async function renderShareImage(moment: ShareMoment): Promise<Blob | null> {
     ctx.fillText(stat.label.toUpperCase(), x + boxW / 2, y + 118);
   });
 
-  // Rodapé
+  // Rodapé (com o link do app; com convite, o link leva ?convite=CODIGO)
   ctx.fillStyle = "#E2E8F0";
   ctx.font = "900 40px system-ui, sans-serif";
-  ctx.fillText(moment.playerName, W / 2, 1245);
+  ctx.fillText(moment.playerName, W / 2, 1228);
   ctx.fillStyle = accent;
   ctx.font = "800 32px system-ui, sans-serif";
   ctx.fillText(
     `${moment.rankTitle} • Nível ${moment.nivel}${moment.regiao ? ` • ${moment.regiao}` : ""}`,
     W / 2,
-    1295
+    1272
   );
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = "700 25px system-ui, sans-serif";
+  ctx.fillText(buildShareLink(moment.inviteCode).replace("https://", ""), W / 2, 1308);
 
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
@@ -215,7 +226,7 @@ export async function shareMoment(moment: ShareMoment): Promise<ShareResult> {
   const text = buildShareText(moment);
 
   if (Platform.OS !== "web") {
-    const result = await Share.share({ title: "Solo Fitness", message: text, url: APP_LINK });
+    const result = await Share.share({ title: "Solo Fitness", message: text, url: buildShareLink(moment.inviteCode) });
     return result.action === Share.dismissedAction ? "cancelled" : "shared";
   }
 
@@ -229,7 +240,7 @@ export async function shareMoment(moment: ShareMoment): Promise<ShareResult> {
         await nav.share(withFiles);
         return "shared";
       }
-      await nav.share({ title: "Solo Fitness", text, url: APP_LINK });
+      await nav.share({ title: "Solo Fitness", text, url: buildShareLink(moment.inviteCode) });
       return "shared";
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return "cancelled";
@@ -245,7 +256,7 @@ export async function shareMoment(moment: ShareMoment): Promise<ShareResult> {
     return "downloaded";
   }
   if (nav?.share) {
-    await nav.share({ title: "Solo Fitness", text, url: APP_LINK });
+    await nav.share({ title: "Solo Fitness", text, url: buildShareLink(moment.inviteCode) });
     return "shared";
   }
   return "cancelled";

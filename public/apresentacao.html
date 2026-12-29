@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Solo Fitness — Treine, evolua e suba de rank</title>
+<meta name="description" content="Solo Fitness: o app de treino em estilo RPG. Missões diárias, XP, guildas, professores verificados e ranking da sua cidade. Grátis para começar." />
+<style>
+  :root {
+    --bg: #050b14; --card: #0b1728; --card2: #101f38;
+    --text: #f1f5f9; --muted: #a8b8cc; --accent: #22d3ee;
+    --purple: #a855f7; --gold: #f59e0b; --green: #34d399;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(700px 420px at 85% -5%, rgba(34,211,238,.22), transparent 60%),
+      radial-gradient(700px 460px at 5% 30%, rgba(168,85,247,.20), transparent 60%),
+      radial-gradient(600px 400px at 90% 95%, rgba(245,158,11,.12), transparent 60%),
+      var(--bg);
+    color: var(--text); line-height: 1.55;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { text-align: center; padding: 48px 0 8px; }
+  .logo { font-size: clamp(34px, 7vw, 58px); font-weight: 900; letter-spacing: .04em; }
+  .logo .solo { color: var(--accent); }
+  .tagline { color: var(--muted); font-weight: 700; letter-spacing: .22em; font-size: 13px; margin-top: 6px; }
+  h1 { font-size: clamp(26px, 5.4vw, 42px); line-height: 1.2; margin: 30px auto 14px; max-width: 720px; }
+  h1 .hl { color: var(--gold); }
+  .sub { color: var(--muted); font-size: clamp(16px, 2.6vw, 19px); max-width: 640px; margin: 0 auto; }
+  .cta { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 34px 0 10px; }
+  .btn {
+    display: inline-block; text-decoration: none; font-weight: 800; font-size: 17px;
+    padding: 16px 28px; border-radius: 16px; border: 2px solid transparent;
+  }
+  .btn-primary { background: linear-gradient(135deg, var(--accent), #2563eb); color: #04121f; }
+  .btn-android { background: linear-gradient(135deg, var(--green), #059669); color: #04160f; }
+  .btn-ghost { border-color: rgba(168,184,204,.45); color: var(--text); background: rgba(16,31,56,.55); }
+  .btn:active { transform: scale(.98); }
+  .free { text-align: center; color: var(--muted); font-size: 14px; }
+  section { margin-top: 56px; }
+  h2 { font-size: clamp(22px, 4vw, 30px); text-align: center; margin-bottom: 8px; }
+  .lead { text-align: center; color: var(--muted); max-width: 620px; margin: 0 auto 26px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card {
+    background: linear-gradient(160deg, var(--card2), var(--card));
+    border: 1px solid rgba(148,163,184,.22); border-radius: 20px; padding: 22px;
+  }
+  .card .icon { font-size: 34px; }
+  .card h3 { font-size: 18px; margin: 10px 0 6px; }
+  .card p { color: var(--muted); font-size: 15px; }
+  .steps { max-width: 640px; margin: 0 auto; display: grid; gap: 12px; }
+  .step {
+    display: flex; gap: 14px; align-items: flex-start;
+    background: linear-gradient(160deg, var(--card2), var(--card));
+    border: 1px solid rgba(148,163,184,.22); border-radius: 16px; padding: 16px 18px;
+  }
+  .step .n {
+    flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent); color: #04121f; font-weight: 900;
+  }
+  .step p { color: var(--muted); }
+  .step strong { color: var(--text); }
+  .premium {
+    background: linear-gradient(150deg, rgba(245,158,11,.20), rgba(168,85,247,.16)), var(--card);
+    border: 1px solid rgba(245,158,11,.5); border-radius: 24px; padding: 30px 26px; text-align: center;
+  }
+  .premium .price { font-size: 30px; font-weight: 900; color: var(--gold); margin: 8px 0 4px; }
+  .premium ul { list-style: none; color: var(--muted); margin: 14px auto 0; max-width: 520px; text-align: left; }
+  .premium li { padding: 5px 0 5px 28px; position: relative; }
+  .premium li::before { content: "⭐"; position: absolute; left: 0; }
+  footer { text-align: center; color: var(--muted); font-size: 14px; margin-top: 60px; }
+  footer .logo { font-size: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">⚔️ <span class="solo">SOLO</span> FITNESS</div>
+    <div class="tagline">TREINE • EVOLUA • SUBA DE RANK</div>
+    <h1>Seu treino virou um jogo.<br />Você é o <span class="hl">caçador</span>.</h1>
+    <p class="sub">
+      Complete missões diárias, ganhe XP e moedas, equipe itens raros, entre para uma
+      guilda e dispute o ranking da sua cidade — tudo de forma simples, direto no celular.
+    </p>
+    <div class="cta">
+      <a class="btn btn-primary" href="./">▶ Abrir o app</a>
+      <a class="btn btn-android" id="install-android" href="./">📱 Instalar no Android</a>
+      <a class="btn btn-ghost" href="#iphone">🍎 Instalar no iPhone</a>
+    </div>
+    <p class="free">Grátis para começar. Sem baixar da loja: instala direto pelo navegador.</p>
+  </header>
+
+  <section>
+    <h2>Como funciona</h2>
+    <p class="lead">Nada de planilha complicada: abra o app, faça a missão do dia e veja seu caçador evoluir.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="icon">🎯</div>
+        <h3>Missões todo dia</h3>
+        <p>Força, pernas e cardio em missões rápidas, com XP, moedas e chance de ganhar itens. Mantenha sua ofensiva de dias seguidos!</p>
+      </div>
+      <div class="card">
+        <div class="icon">🛡️</div>
+        <h3>Caçador que evolui</h3>
+        <p>Suba de nível e de rank (do E ao S), equipe capacete, armadura e capa — cada item aparece no seu personagem, com brilho pela raridade.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🏰</div>
+        <h3>Guildas e academias</h3>
+        <p>Entre para a guilda da sua academia ou crie um grupo com amigos. Professores e academias são verificados, sem perfil falso.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🏆</div>
+        <h3>Ranking da sua cidade</h3>
+        <p>Veja quem são os caçadores mais fortes perto de você e dispute o topo com amigos e com a sua guilda.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🏃</div>
+        <h3>Corrida com GPS</h3>
+        <p>Registre corridas e caminhadas, acompanhe distância e ritmo e compartilhe o resultado com um cartão bonito.</p>
+      </div>
+      <div class="card">
+        <div class="icon">👥</div>
+        <h3>Comunidade</h3>
+        <p>Feed com fotos e conquistas, amigos, duelos de XP e uma loja cheia de auras, títulos e cosméticos para gastar suas moedas.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="premium">
+      <h2>⭐ Solo Fitness Premium</h2>
+      <div class="price">R$ 9,90/mês <span style="font-size:16px;color:var(--muted)">ou R$ 79,90/ano</span></div>
+      <p style="color:var(--muted)">O básico é grátis para sempre. O Premium libera o próximo nível:</p>
+      <ul>
+        <li>Treino Livre liberado (monte seu próprio treino)</li>
+        <li>Poção de XP em dobro toda semana</li>
+        <li>Troca de missão grátis todo dia</li>
+        <li>Aura, moldura e título exclusivos</li>
+        <li>Selo Premium nos cartões de compartilhamento</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="iphone">
+    <h2>🍎 Instalar no iPhone</h2>
+    <p class="lead">No iPhone não precisa da App Store: o Solo Fitness entra na sua Tela de Início em menos de 1 minuto.</p>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><p>Abra o app no <strong>Safari</strong>: toque em <strong>“Abrir o app”</strong> aqui em cima.</p></div>
+      <div class="step"><div class="n">2</div><p>Toque no botão <strong>Compartilhar</strong> (o quadradinho com a seta para cima, embaixo da tela).</p></div>
+      <div class="step"><div class="n">3</div><p>Role a lista e toque em <strong>“Adicionar à Tela de Início”</strong>.</p></div>
+      <div class="step"><div class="n">4</div><p>Toque em <strong>“Adicionar”</strong>. Pronto: o ícone do Solo Fitness fica na sua tela, igual a um app da loja! 🎉</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>📱 Instalar no Android</h2>
+    <p class="lead">Toque em <strong>“Instalar no Android”</strong> no topo da página. Se o celular não mostrar a opção de instalar, abra o app, toque nos <strong>três pontinhos ⋮</strong> do navegador e escolha <strong>“Instalar aplicativo”</strong> ou <strong>“Adicionar à tela inicial”</strong>.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="./">▶ Abrir o app agora</a>
+    </div>
+  </section>
+
+  <footer>
+    <div class="logo">⚔️ <span class="solo">SOLO</span> FITNESS</div>
+    <p>Treine, evolua e suba de rank. Feito no Brasil 🇧🇷</p>
+  </footer>
+</div>
+<script>
+  // Android/Chrome: se o navegador oferecer a instalação (PWA), o botão
+  // "Instalar no Android" abre essa janelinha; senão, ele só abre o app.
+  var deferredPrompt = null;
+  window.addEventListener("beforeinstallprompt", function (event) {
+    event.preventDefault();
+    deferredPrompt = event;
+  });
+  document.getElementById("install-android").addEventListener("click", function (event) {
+    if (!deferredPrompt) return; // sem prompt: segue o link e abre o app
+    event.preventDefault();
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(function () { deferredPrompt = null; });
+  });
+</script>
+</body>
+</html>

@@ -58,12 +58,14 @@ export interface PublicProfile {
   avatarSexo?: "masculino" | "feminino" | null;
   avatarAura?: string | null;
   avatarEquipados?: Record<EquipmentSlot, ItemRarity | null> | null;
+  /** Cosméticos equipados da loja (kind -> valor), p/ outros verem o avatar. */
+  avatarCosmeticos?: Record<string, string>;
 }
 
 /** Campos públicos do avatar a partir do estado do jogador. */
 export function avatarFieldsFromPlayer(
   state: PlayerRPGState
-): Pick<PublicProfile, "avatarSexo" | "avatarAura" | "avatarEquipados"> {
+): Pick<PublicProfile, "avatarSexo" | "avatarAura" | "avatarEquipados" | "avatarCosmeticos"> {
   const rarity = (slot: EquipmentSlot): ItemRarity | null =>
     state.equipados[slot]?.raridade ?? null;
   return {
@@ -76,7 +78,18 @@ export function avatarFieldsFromPlayer(
       pernas: rarity("pernas"),
       acessorio: rarity("acessorio"),
     },
+    avatarCosmeticos: { ...(state.equippedCosmetics ?? {}) },
   };
+}
+
+function parseAvatarCosmeticos(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string" && key.length <= 40) out[key] = entry.slice(0, 80);
+    if (Object.keys(out).length >= 20) break;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 const RARITIES: ItemRarity[] = ["comum", "raro", "epico", "lendario"];
@@ -179,6 +192,7 @@ export async function ensurePublicProfile(profile: Omit<PublicProfile, "updatedA
         : null),
     avatarAura: profile.avatarAura ?? (typeof existing?.avatarAura === "string" ? existing.avatarAura : null),
     avatarEquipados: profile.avatarEquipados ?? parseAvatarEquipados(existing?.avatarEquipados),
+    avatarCosmeticos: profile.avatarCosmeticos ?? parseAvatarCosmeticos(existing?.avatarCosmeticos) ?? {},
   };
   await setDoc(ref, next, { merge: true });
   return next;
@@ -214,6 +228,7 @@ export async function loadPublicProfiles(max = 100): Promise<PublicProfile[]> {
             : null,
         avatarAura: typeof data.avatarAura === "string" ? data.avatarAura.slice(0, 40) : null,
         avatarEquipados: parseAvatarEquipados(data.avatarEquipados),
+        avatarCosmeticos: parseAvatarCosmeticos(data.avatarCosmeticos),
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -500,12 +515,20 @@ export async function loadBlockedUids(uid: string): Promise<string[]> {
   return snap.docs.map((entry) => str(entry.data().blockedUid)).filter(Boolean);
 }
 
+export interface ReportUserOptions {
+  /** Post do feed denunciado (quando a denúncia é de uma publicação). */
+  postId?: string;
+  /** Tipo da denúncia, ex.: "post", "comentario", "chat", "perfil". */
+  kind?: string;
+}
+
 export async function reportUser(
   uid: string,
   reportedUid: string,
   reason: string,
   photoURL?: string | null,
-  evidenceMessages?: string[]
+  evidenceMessages?: string[],
+  opts?: ReportUserOptions
 ): Promise<void> {
   await addDoc(collection(db, "reports"), {
     uid,
@@ -513,6 +536,8 @@ export async function reportUser(
     reason: reason.slice(0, 1000),
     photoURL: photoURL?.trim() ? photoURL.trim().slice(0, 700000) : null,
     evidenceMessages: (evidenceMessages ?? []).slice(-10).map((text) => text.slice(0, 500)),
+    ...(opts?.postId ? { postId: opts.postId.slice(0, 200) } : {}),
+    ...(opts?.kind ? { kind: opts.kind.slice(0, 40) } : {}),
     createdAt: Date.now(),
   });
 }
@@ -524,6 +549,8 @@ export interface UserReport {
   reason: string;
   photoURL: string | null;
   evidenceMessages: string[];
+  postId?: string;
+  kind?: string;
   createdAt: number;
 }
 
@@ -541,6 +568,8 @@ export async function loadReports(max = 100): Promise<UserReport[]> {
       evidenceMessages: Array.isArray(data.evidenceMessages)
         ? data.evidenceMessages.filter((text): text is string => typeof text === "string")
         : [],
+      postId: typeof data.postId === "string" && data.postId ? data.postId : undefined,
+      kind: typeof data.kind === "string" && data.kind ? data.kind : undefined,
       createdAt: num(data.createdAt),
     };
   });

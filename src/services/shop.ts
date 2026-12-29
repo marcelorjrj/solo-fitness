@@ -13,9 +13,41 @@ export interface ShopItem {
   raridade: "comum" | "raro" | "epico" | "lendario";
   /** Só quem é Premium pode comprar (com moedas). */
   premiumOnly?: boolean;
+  /** Edição limitada do mês (sai da loja na virada do mês). */
+  edicaoLimitada?: boolean;
 }
 
-export const SHOP_ITEMS: ShopItem[] = [
+/**
+ * Item de edição limitada do mês: gira todo mês (nome, raridade e preço
+ * mudam), alternando aura e título. Id no formato "limitado-AAAA-MM".
+ */
+const LIMITED_VARIANTS: Array<Omit<ShopItem, "id" | "descricao" | "edicaoLimitada">> = [
+  { kind: "titulo", nome: "Recomeço de Aço", valor: "Recomeço de Aço", preco: 900, raridade: "raro" },
+  { kind: "aura", nome: "Aura Coração Valente", valor: "sakura_rosa", preco: 1400, raridade: "epico" },
+  { kind: "titulo", nome: "Fúria de Março", valor: "Fúria de Março", preco: 1100, raridade: "raro" },
+  { kind: "aura", nome: "Aura Chuva de Abril", valor: "chama_azul", preco: 1600, raridade: "epico" },
+  { kind: "titulo", nome: "Lenda de Maio", valor: "Lenda de Maio", preco: 1800, raridade: "epico" },
+  { kind: "aura", nome: "Aura Fogueira de Junho", valor: "chama_dourada", preco: 2200, raridade: "lendario" },
+  { kind: "titulo", nome: "Sol de Julho", valor: "Sol de Julho", preco: 1300, raridade: "raro" },
+  { kind: "aura", nome: "Aura Noite de Agosto", valor: "sombra_roxa", preco: 2400, raridade: "epico" },
+  { kind: "titulo", nome: "Primavera Selvagem", valor: "Primavera Selvagem", preco: 1500, raridade: "epico" },
+  { kind: "aura", nome: "Aura Brisa de Outubro", valor: "veneno_verde", preco: 1700, raridade: "raro" },
+  { kind: "titulo", nome: "Tempestade de Novembro", valor: "Tempestade de Novembro", preco: 2600, raridade: "lendario" },
+  { kind: "aura", nome: "Aura Estrela de Dezembro", valor: "premium_dourada", preco: 3000, raridade: "lendario" },
+];
+
+export function limitedItemForMonth(date: Date = new Date()): ShopItem {
+  const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const variant = LIMITED_VARIANTS[date.getMonth()];
+  return {
+    ...variant,
+    id: `limitado-${monthKey}`,
+    descricao: "⏳ Edição limitada: só fica na loja neste mês!",
+    edicaoLimitada: true,
+  };
+}
+
+const BASE_SHOP_ITEMS: ShopItem[] = [
   // Auras
   { id: "aura-chama-azul", kind: "aura", nome: "Aura Chama Azul", descricao: "Aura azul intensa ao redor do caçador.", preco: 500, valor: "chama_azul", raridade: "raro" },
   { id: "aura-sombra", kind: "aura", nome: "Aura Sombra Roxa", descricao: "Aura roxa de monarca das sombras.", preco: 2000, valor: "sombra_roxa", raridade: "epico" },
@@ -50,6 +82,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: "moldura-premium", kind: "moldura", nome: "Moldura Premium", descricao: "⭐ Exclusiva Premium: moldura dourada no cartão do caçador.", preco: 1000, valor: "#F59E0B", raridade: "epico", premiumOnly: true },
   { id: "titulo-premium", kind: "titulo", nome: "Caçador Premium", descricao: "⭐ Exclusivo Premium: título exibido no seu perfil.", preco: 1000, valor: "Caçador Premium", raridade: "epico", premiumOnly: true },
 ];
+
+/** Catálogo da loja já com o item de edição limitada do mês atual. */
+export const SHOP_ITEMS: ShopItem[] = [...BASE_SHOP_ITEMS, limitedItemForMonth()];
 
 export function buyShopItem(
   state: PlayerRPGState,

@@ -14,6 +14,10 @@ interface PremiumPanelProps {
   dismissed?: boolean;
   onDismiss?: () => void;
   onReopen?: () => void;
+  /** Teste grátis de 7 dias (a tela principal liga; sem esta prop, sem botão). */
+  onStartTrial?: () => void;
+  /** false = teste já usado/indisponível, esconde o botão. */
+  trialAvailable?: boolean;
 }
 
 export const PREMIUM_BENEFITS = [
@@ -38,6 +42,8 @@ export function PremiumPanel({
   dismissed = false,
   onDismiss,
   onReopen,
+  onStartTrial,
+  trialAvailable,
 }: PremiumPanelProps) {
   if (isPremium && dismissed && !potionAvailable) {
     return (
@@ -105,6 +111,30 @@ export function PremiumPanel({
               {benefit}
             </Text>
           ))}
+          <Text style={styles.benefitsTitle}>🏋️ Prévia do Treino Livre (Premium):</Text>
+          {[
+            { nome: "Peito e tríceps", detalhe: "Supino, flexão e tríceps banco • 45 min" },
+            { nome: "Pernas completas", detalhe: "Agachamento, leg press e panturrilha • 50 min" },
+            { nome: "Treino em casa sem equipamento", detalhe: "Peso do corpo, no seu ritmo • 30 min" },
+          ].map((exemplo) => (
+            <View key={exemplo.nome} style={styles.previewRow}>
+              <Text style={styles.previewLock}>🔒</Text>
+              <View style={styles.previewTexts}>
+                <Text style={styles.previewName}>{exemplo.nome}</Text>
+                <Text style={styles.planHint}>{exemplo.detalhe}</Text>
+              </View>
+              <Text style={styles.previewBadge}>PREMIUM</Text>
+            </View>
+          ))}
+          <Text style={styles.muted}>
+            No Treino Livre você monta a série do seu jeito, com o catálogo completo de
+            exercícios, e ganha XP por ela.
+          </Text>
+          {onStartTrial && trialAvailable !== false && (
+            <TouchableOpacity style={styles.trialBtn} onPress={onStartTrial}>
+              <Text style={styles.trialBtnText}>🎁 Testar grátis por 7 dias</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={[styles.subscribeBtn, styles.disabledBtn]} disabled>
             <Text style={styles.subscribeBtnText}>Assinar Premium</Text>
           </TouchableOpacity>
@@ -147,6 +177,8 @@ const styles = StyleSheet.create({
   benefitsTitle: { color: "#FDE68A", fontSize: 13, fontWeight: "800", marginTop: 2 },
   benefit: { color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
   subscribeBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: "#F59E0B",
     paddingVertical: 12,
     borderRadius: 8,
@@ -156,6 +188,8 @@ const styles = StyleSheet.create({
   subscribeBtnText: { color: "#1C1005", fontSize: 15, fontWeight: "900" },
   disabledBtn: { opacity: 0.55 },
   collectBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: "#F59E0B",
     paddingVertical: 12,
     borderRadius: 8,
@@ -169,4 +203,30 @@ const styles = StyleSheet.create({
   slimBar: { backgroundColor: "#1C1405", borderColor: "#F59E0B", borderWidth: 1, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 13, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6 },
   slimText: { color: "#FDE68A", fontSize: 13, fontWeight: "800", flexShrink: 1 },
   slimHint: { color: "#FBBF24", fontSize: 12, fontWeight: "900" },
+  previewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#0F172A",
+    borderColor: "rgba(245,158,11,0.45)",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 11,
+    opacity: 0.85,
+  },
+  previewLock: { fontSize: 20 },
+  previewTexts: { flex: 1, minWidth: 0, gap: 1 },
+  previewName: { color: "#E2E8F0", fontSize: 14, fontWeight: "900" },
+  previewBadge: { color: "#FBBF24", fontSize: 10, fontWeight: "900", letterSpacing: 0.6 },
+  trialBtn: {
+    minHeight: 52,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#059669",
+    borderRadius: 10,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    marginTop: 4,
+  },
+  trialBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
 });

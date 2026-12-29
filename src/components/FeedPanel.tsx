@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -9,8 +9,19 @@ import {
   View,
 } from "react-native";
 import { relativeDay, safeDisplayName } from "../services/activities";
-import { isMasterEmail, loadBlockedUids, loadPublicProfiles } from "../services/community";
-import { createPost, deletePost, FeedPost, loadFeed, loadLikes, toggleLike } from "../services/feed";
+import { isMasterEmail, loadBlockedUids, loadPublicProfiles, reportUser } from "../services/community";
+import {
+  createComment,
+  createPost,
+  deleteComment,
+  deletePost,
+  FeedPost,
+  loadComments,
+  loadFeed,
+  loadLikes,
+  PostComment,
+  toggleLike,
+} from "../services/feed";
 import { pickAndUploadPhoto } from "../services/photoUpload";
 import { auth } from "../firebaseConfig";
 
@@ -20,7 +31,7 @@ interface Props {
 }
 
 /**
- * Feed básico: texto e foto (sem vídeo, sem comentários por enquanto).
+ * Feed básico: texto, foto e comentários (sem vídeo).
  * Posts de pessoas bloqueadas ficam escondidos.
  */
 export function FeedPanel({ uid, displayName }: Props) {
@@ -38,6 +49,15 @@ export function FeedPanel({ uid, displayName }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [likeBusyId, setLikeBusyId] = useState<string | null>(null);
+  const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
+  const [commentsByPost, setCommentsByPost] = useState<Record<string, PostComment[]>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentsLoadingId, setCommentsLoadingId] = useState<string | null>(null);
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<string | null>(null);
+  const [confirmReportPostId, setConfirmReportPostId] = useState<string | null>(null);
+  const [reportedPostIds, setReportedPostIds] = useState<string[]>([]);
+  const composerRef = useRef<any>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -160,6 +180,85 @@ export function FeedPanel({ uid, displayName }: Props) {
     }
   };
 
+  const toggleComments = async (post: FeedPost) => {
+    if (openCommentsId === post.id) {
+      setOpenCommentsId(null);
+      return;
+    }
+    setOpenCommentsId(post.id);
+    if (commentsByPost[post.id]) return;
+    setCommentsLoadingId(post.id);
+    try {
+      const list = await loadComments(post.id);
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [post.id]: list.filter((comment) => !blockedUids.includes(comment.uid)),
+      }));
+    } catch {
+      setError("Não consegui carregar os comentários agora. Tente de novo.");
+    } finally {
+      setCommentsLoadingId(null);
+    }
+  };
+
+  const handleComment = async (post: FeedPost) => {
+    const textoComentario = (commentDrafts[post.id] ?? "").trim();
+    if (!textoComentario || commentBusy) return;
+    setCommentBusy(true);
+    setError(null);
+    try {
+      await createComment({ postId: post.id, uid, displayName, texto: textoComentario });
+      setCommentDrafts((prev) => ({ ...prev, [post.id]: "" }));
+      const list = await loadComments(post.id).catch(() => commentsByPost[post.id] ?? []);
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [post.id]: list.filter((comment) => !blockedUids.includes(comment.uid)),
+      }));
+    } catch (commentError) {
+      setError(
+        commentError instanceof Error ? commentError.message : "Não consegui comentar agora."
+      );
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const handleDeleteComment = async (post: FeedPost, comment: PostComment) => {
+    if (confirmDeleteCommentId !== comment.id) {
+      setConfirmDeleteCommentId(comment.id);
+      return;
+    }
+    setConfirmDeleteCommentId(null);
+    try {
+      await deleteComment(comment.id);
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [post.id]: (prev[post.id] ?? []).filter((entry) => entry.id !== comment.id),
+      }));
+      setNotice("Comentário excluído.");
+    } catch {
+      setError("Não consegui excluir o comentário agora.");
+    }
+  };
+
+  const handleReportPost = async (post: FeedPost) => {
+    if (confirmReportPostId !== post.id) {
+      setConfirmReportPostId(post.id);
+      return;
+    }
+    setConfirmReportPostId(null);
+    try {
+      await reportUser(uid, post.uid, "Denúncia de publicação do feed.", null, [], {
+        postId: post.id,
+        kind: "post",
+      });
+      setReportedPostIds((prev) => [...prev, post.id]);
+      setNotice("Denúncia enviada. O master vai conferir.");
+    } catch {
+      setError("Não consegui enviar a denúncia agora. Tente de novo.");
+    }
+  };
+
   const visiblePosts = posts.filter((post) => !blockedUids.includes(post.uid));
 
   return (
@@ -167,6 +266,7 @@ export function FeedPanel({ uid, displayName }: Props) {
       <View style={styles.composer}>
         <Text style={styles.title}>📣 Feed dos caçadores</Text>
         <TextInput
+          ref={composerRef}
           style={styles.input}
           placeholder="Compartilhe seu treino..."
           placeholderTextColor="#64748B"
@@ -216,10 +316,16 @@ export function FeedPanel({ uid, displayName }: Props) {
           <Text style={styles.muted}>Carregando o feed…</Text>
         </View>
       ) : visiblePosts.length === 0 ? (
-        <Text style={styles.muted}>
-          Ninguém publicou ainda. Seja o primeiro: conte como foi o treino de hoje ou mande uma
-          foto! 💪
-        </Text>
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>Seja o primeiro a postar seu treino! 💪</Text>
+          <Text style={styles.muted}>
+            Conte como foi o treino de hoje ou mande uma foto. Sua publicação aparece aqui para
+            todo mundo.
+          </Text>
+          <TouchableOpacity style={styles.publishBtn} onPress={() => composerRef.current?.focus()}>
+            <Text style={styles.publishText}>✍️ Escrever meu treino</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         visiblePosts.map((post) => {
           const name = safeDisplayName(post.displayName, post.uid);
@@ -258,14 +364,100 @@ export function FeedPanel({ uid, displayName }: Props) {
                     {liked ? "❤️" : "🤍"} {likes.length > 0 ? likes.length : ""} Curtir
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.likeBtn}
+                  accessibilityLabel={openCommentsId === post.id ? "Fechar comentários" : "Abrir comentários"}
+                  onPress={() => void toggleComments(post)}
+                >
+                  <Text style={styles.likeText}>
+                    💬 Comentários
+                    {commentsByPost[post.id] ? ` (${commentsByPost[post.id].length})` : ""}
+                    {openCommentsId === post.id ? " ▲" : " ▼"}
+                  </Text>
+                </TouchableOpacity>
+                {post.uid !== uid &&
+                  (reportedPostIds.includes(post.id) ? (
+                    <Text style={styles.reportedText}>Denúncia enviada ✓</Text>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.textBtn}
+                      onPress={() => void handleReportPost(post)}
+                    >
+                      <Text style={styles.deleteText}>
+                        {confirmReportPostId === post.id
+                          ? "Confirmar denúncia?"
+                          : "🚨 Denunciar"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
                 {canDelete && (
-                  <TouchableOpacity onPress={() => void handleDelete(post)}>
+                  <TouchableOpacity style={styles.textBtn} onPress={() => void handleDelete(post)}>
                     <Text style={styles.deleteText}>
                       {confirmDeleteId === post.id ? "Confirmar exclusão?" : "Excluir"}
                     </Text>
                   </TouchableOpacity>
                 )}
               </View>
+              {openCommentsId === post.id && (
+                <View style={styles.commentsBox}>
+                  {commentsLoadingId === post.id ? (
+                    <View style={styles.centerBox}>
+                      <ActivityIndicator color="#34D399" />
+                      <Text style={styles.muted}>Carregando comentários…</Text>
+                    </View>
+                  ) : (commentsByPost[post.id] ?? []).length === 0 ? (
+                    <Text style={styles.muted}>
+                      Nenhum comentário ainda. Seja o primeiro a incentivar! 👏
+                    </Text>
+                  ) : (
+                    (commentsByPost[post.id] ?? []).map((comment) => (
+                      <View key={comment.id} style={styles.commentRow}>
+                        <View style={styles.commentTexts}>
+                          <Text style={styles.commentAuthor}>
+                            {safeDisplayName(comment.displayName, comment.uid)}
+                            {comment.uid === uid ? " (Você)" : ""}{" "}
+                            <Text style={styles.postDate}>• {relativeDay(comment.createdAt)}</Text>
+                          </Text>
+                          <Text style={styles.commentText}>{comment.texto}</Text>
+                        </View>
+                        {(comment.uid === uid || master) && (
+                          <TouchableOpacity
+                            style={styles.textBtn}
+                            onPress={() => void handleDeleteComment(post, comment)}
+                          >
+                            <Text style={styles.deleteText}>
+                              {confirmDeleteCommentId === comment.id ? "Confirmar?" : "Excluir"}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ))
+                  )}
+                  <View style={styles.commentComposer}>
+                    <TextInput
+                      style={styles.commentInput}
+                      placeholder="Escreva um comentário..."
+                      placeholderTextColor="#64748B"
+                      value={commentDrafts[post.id] ?? ""}
+                      onChangeText={(text) =>
+                        setCommentDrafts((prev) => ({ ...prev, [post.id]: text }))
+                      }
+                      maxLength={300}
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={[
+                        styles.publishBtn,
+                        (!commentDrafts[post.id]?.trim() || commentBusy) && styles.disabled,
+                      ]}
+                      disabled={!commentDrafts[post.id]?.trim() || commentBusy}
+                      onPress={() => void handleComment(post)}
+                    >
+                      <Text style={styles.publishText}>{commentBusy ? "Enviando…" : "Comentar"}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
             </View>
           );
         })
@@ -303,6 +495,8 @@ const styles = StyleSheet.create({
   removePhotoText: { color: "#FCA5A5", fontSize: 13, fontWeight: "800" },
   composerRow: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   photoBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: "rgba(15,23,42,0.85)",
     borderColor: "rgba(52,211,153,0.55)",
     borderWidth: 1,
@@ -312,6 +506,8 @@ const styles = StyleSheet.create({
   },
   photoBtnText: { color: "#A7F3D0", fontSize: 15, fontWeight: "900" },
   publishBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     flexGrow: 1,
     backgroundColor: "#059669",
     borderRadius: 12,
@@ -347,6 +543,8 @@ const styles = StyleSheet.create({
   postPhoto: { width: "100%", height: 280, borderRadius: 14 },
   postActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 },
   likeBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     borderColor: "rgba(52,211,153,0.45)",
     borderWidth: 1,
     borderRadius: 999,
@@ -357,4 +555,40 @@ const styles = StyleSheet.create({
   likeText: { color: "#CBD5E1", fontSize: 14, fontWeight: "800" },
   likeTextActive: { color: "#FBCFE8" },
   deleteText: { color: "#FCA5A5", fontSize: 13, fontWeight: "800" },
+  textBtn: { minHeight: 48, justifyContent: "center", paddingHorizontal: 6 },
+  reportedText: { color: "#6EE7B7", fontSize: 13, fontWeight: "800" },
+  emptyBox: {
+    backgroundColor: "rgba(15,23,42,0.78)",
+    borderColor: "rgba(52,211,153,0.35)",
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
+    alignItems: "stretch",
+  },
+  emptyTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
+  commentsBox: {
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(52,211,153,0.25)",
+    paddingTop: 10,
+  },
+  commentRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  commentTexts: { flex: 1, minWidth: 0, gap: 1 },
+  commentAuthor: { color: "#A7F3D0", fontSize: 13, fontWeight: "900" },
+  commentText: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 },
+  commentComposer: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "stretch" },
+  commentInput: {
+    flexGrow: 1,
+    flexBasis: 180,
+    minHeight: 48,
+    backgroundColor: "rgba(15,23,42,0.85)",
+    borderColor: "rgba(52,211,153,0.4)",
+    borderWidth: 1,
+    borderRadius: 12,
+    color: "#FFFFFF",
+    fontSize: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
 });

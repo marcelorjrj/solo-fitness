@@ -103,3 +103,77 @@ export async function loadLikes(postIds: string[]): Promise<PostLike[]> {
   }
   return likes;
 }
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  uid: string;
+  displayName: string;
+  texto: string;
+  createdAt: number;
+}
+
+export interface CreateCommentInput {
+  postId: string;
+  uid: string;
+  displayName: string;
+  texto: string;
+}
+
+/** Comenta num post do feed (texto de até 300 caracteres). */
+export async function createComment(input: CreateCommentInput): Promise<PostComment>;
+export async function createComment(
+  postId: string,
+  uid: string,
+  displayName: string,
+  texto: string
+): Promise<PostComment>;
+export async function createComment(
+  inputOrPostId: CreateCommentInput | string,
+  uidArg?: string,
+  displayNameArg?: string,
+  textoArg?: string
+): Promise<PostComment> {
+  const input: CreateCommentInput =
+    typeof inputOrPostId === "string"
+      ? { postId: inputOrPostId, uid: uidArg ?? "", displayName: displayNameArg ?? "", texto: textoArg ?? "" }
+      : inputOrPostId;
+  const texto = input.texto.trim().slice(0, 300);
+  if (!input.postId) throw new Error("Post não encontrado.");
+  if (!texto) throw new Error("Escreva um comentário antes de enviar.");
+  const comment: Omit<PostComment, "id"> = {
+    postId: input.postId,
+    uid: input.uid,
+    displayName: safeDisplayName(input.displayName, input.uid),
+    texto,
+    createdAt: Date.now(),
+  };
+  const ref = await addDoc(collection(db, "postComments"), comment);
+  return { id: ref.id, ...comment };
+}
+
+/** Comentários de um post, do mais antigo ao mais novo. */
+export async function loadComments(postId: string, max = 100): Promise<PostComment[]> {
+  const snap = await getDocs(
+    query(collection(db, "postComments"), where("postId", "==", postId), limit(max))
+  );
+  return snap.docs
+    .map((entry) => {
+      const data = entry.data();
+      return {
+        id: entry.id,
+        postId: typeof data.postId === "string" ? data.postId : postId,
+        uid: typeof data.uid === "string" ? data.uid : "",
+        displayName: typeof data.displayName === "string" ? data.displayName : "Caçador",
+        texto: typeof data.texto === "string" ? data.texto : "",
+        createdAt: typeof data.createdAt === "number" ? data.createdAt : 0,
+      } satisfies PostComment;
+    })
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** Apaga um comentário (dono ou master, pelas regras). */
+export async function deleteComment(commentId: string | PostComment): Promise<void> {
+  const id = typeof commentId === "string" ? commentId : commentId.id;
+  await deleteDoc(doc(db, "postComments", id));
+}

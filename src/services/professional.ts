@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebaseConfig";
 import { updateGuild } from "./community";
+import { validateCnpjDigits } from "./rpgSystem";
 
 /**
  * Verificação profissional (professor com CREF / academia com CNPJ).
@@ -89,20 +90,7 @@ export function isValidUf(value: string): boolean {
 
 /** CNPJ com conferência dos dois dígitos verificadores. */
 export function isValidCnpj(value: string): boolean {
-  const cnpj = onlyDigits(value);
-  if (cnpj.length !== 14) return false;
-  if (/^(\d)\1{13}$/.test(cnpj)) return false;
-  const checkDigit = (length: number): number => {
-    let sum = 0;
-    let weight = length - 7;
-    for (let i = 0; i < length; i += 1) {
-      sum += Number(cnpj[i]) * weight;
-      weight = weight === 2 ? 9 : weight - 1;
-    }
-    const rest = sum % 11;
-    return rest < 2 ? 0 : 11 - rest;
-  };
-  return checkDigit(12) === Number(cnpj[12]) && checkDigit(13) === Number(cnpj[13]);
+  return validateCnpjDigits(value);
 }
 
 export function formatCnpj(value: string): string {

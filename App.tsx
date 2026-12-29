@@ -20,6 +20,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from './src/firebaseConfig';
 import { SoloRpgScreen } from './src/screens/SoloRpgScreen';
+import { PrivacyModal } from './src/components/PrivacyModal';
 
 function traduzirErroAuth(error: unknown): string {
   const code =
@@ -58,6 +59,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [systemMsg, setSystemMsg] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -225,9 +227,18 @@ export default function App() {
                   : 'Não tem conta? Cadastrar agora'}
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.privacyLink}
+              onPress={() => setShowPrivacy(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Abrir privacidade e termos"
+            >
+              <Text style={styles.privacyLinkText}>🔒 Privacidade e termos</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </ScrollView>
+      <PrivacyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} />
     </SafeAreaView>
   );
 }
@@ -298,13 +309,17 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     backgroundColor: '#00E5FF',
+    minHeight: 52,
+    justifyContent: 'center',
     paddingVertical: 15,
     borderRadius: 6,
     alignItems: 'center',
     marginTop: 4,
   },
   primaryBtnText: { color: '#050B14', fontWeight: '900', fontSize: 16 },
-  linkText: { color: '#38BDF8', fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: 6, paddingVertical: 6 },
+  linkText: { color: '#38BDF8', fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: 6, paddingVertical: 13 },
+  privacyLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  privacyLinkText: { color: '#7DD3FC', fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 16 },
   divider: {
     flex: 1,
@@ -316,6 +331,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#00E5FF',
     backgroundColor: '#FFFFFF',
+    minHeight: 52,
+    justifyContent: 'center',
     paddingVertical: 15,
     borderRadius: 6,
     alignItems: 'center',

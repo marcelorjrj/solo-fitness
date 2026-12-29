@@ -232,7 +232,12 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.reason is string
-        && request.resource.data.reason.size() <= 1000;
+        && request.resource.data.reason.size() <= 1000
+        // Denúncia de publicação do feed: postId/kind opcionais, validados.
+        && request.resource.data.get("postId", "") is string
+        && request.resource.data.get("postId", "").size() <= 200
+        && request.resource.data.get("kind", "") is string
+        && request.resource.data.get("kind", "").size() <= 40;
       allow update, delete: if isMaster();
     }
 
@@ -376,6 +381,61 @@ service cloud.firestore {
       allow update: if isMaster();
       allow delete: if isMaster()
         || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // Comentários do feed. Todo logado lê; só a própria pessoa comenta
+    // (até 300 caracteres); apagar é do dono ou do master.
+    match /postComments/{commentId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.postId is string
+        && request.resource.data.postId.size() >= 1
+        && request.resource.data.postId.size() <= 200
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.texto is string
+        && request.resource.data.texto.size() >= 1
+        && request.resource.data.texto.size() <= 300
+        && request.resource.data.createdAt is number;
+      allow update: if isMaster();
+      allow delete: if isMaster()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // Modelos de série do professor (reusar prescrição sem redigitar).
+    // Só o dono lê/cria/edita/apaga os próprios; master pode tudo.
+    match /workoutTemplates/{templateId} {
+      allow read: if isMaster()
+        || (signedIn() && resource.data.coachUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.coachUid == request.auth.uid
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 1
+        && request.resource.data.nome.size() <= 80
+        && request.resource.data.get("objetivo", "") is string
+        && request.resource.data.get("objetivo", "").size() <= 300
+        && request.resource.data.exercicios is list
+        && request.resource.data.exercicios.size() >= 1
+        && request.resource.data.exercicios.size() <= 50
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number;
+      allow update: if isMaster()
+        || (signedIn()
+          && resource.data.coachUid == request.auth.uid
+          && request.resource.data.coachUid == resource.data.coachUid
+          && request.resource.data.nome is string
+          && request.resource.data.nome.size() >= 1
+          && request.resource.data.nome.size() <= 80
+          && request.resource.data.get("objetivo", "") is string
+          && request.resource.data.get("objetivo", "").size() <= 300
+          && request.resource.data.exercicios is list
+          && request.resource.data.exercicios.size() >= 1
+          && request.resource.data.exercicios.size() <= 50
+          && request.resource.data.updatedAt is number);
+      allow delete: if isMaster()
+        || (signedIn() && resource.data.coachUid == request.auth.uid);
     }
 
     // Conversas e mensagens

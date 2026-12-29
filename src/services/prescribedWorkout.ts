@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
 import { db } from "../firebaseConfig";
 import { Exercise } from "./exerciseCatalog";
 import { DAILY_PRESCRIBED_DROP_CAP, rollPrescribedWorkoutDrop } from "./itemDrops";
@@ -19,6 +19,8 @@ export interface PrescribedExercise {
   reps: number;
   durationSeconds: number;
   load: string;
+  /** Carga em texto livre (ex.: "20 kg"); espelho em pt-BR de `load`. */
+  carga?: string;
   coachingNote: string;
 }
 
@@ -1006,4 +1008,103 @@ export function reconcilePrescribedDailyQuests(
 ): { state: PlayerRPGState; changed: boolean } {
   const result = reconcileHunterPrescribedState(state, prescriptions);
   return { state: result.state, changed: result.changed };
+}
+
+// ---------- Modelos de série do professor (reusar sem redigitar) ----------
+
+export interface WorkoutTemplate {
+  id: string;
+  coachUid: string;
+  nome: string;
+  objetivo?: string;
+  exercicios: PrescribedExercise[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SaveWorkoutTemplateInput {
+  id?: string;
+  coachUid: string;
+  nome: string;
+  objetivo?: string;
+  exercicios: PrescribedExercise[];
+}
+
+function normalizeTemplateExercise(entry: PrescribedExercise): PrescribedExercise {
+  const carga = entry.carga ?? entry.load ?? "";
+  return { ...entry, load: entry.load ?? carga, carga };
+}
+
+function parseWorkoutTemplate(id: string, data: Record<string, unknown>): WorkoutTemplate | null {
+  if (typeof data.coachUid !== "string" || !Array.isArray(data.exercicios)) return null;
+  return {
+    id,
+    coachUid: data.coachUid,
+    nome: typeof data.nome === "string" && data.nome ? data.nome : "Modelo de série",
+    objetivo: typeof data.objetivo === "string" && data.objetivo ? data.objetivo : undefined,
+    exercicios: (data.exercicios as PrescribedExercise[])
+      .filter((entry) => Boolean(entry && typeof entry === "object" && entry.exercise?.id))
+      .map(normalizeTemplateExercise),
+    createdAt: Number.isFinite(data.createdAt) ? Number(data.createdAt) : 0,
+    updatedAt: Number.isFinite(data.updatedAt) ? Number(data.updatedAt) : 0,
+  };
+}
+
+/** Salva (ou atualiza, se vier `id`) um modelo de série do professor. */
+export async function saveWorkoutTemplate(input: SaveWorkoutTemplateInput): Promise<WorkoutTemplate>;
+export async function saveWorkoutTemplate(
+  coachUid: string,
+  nome: string,
+  exercicios: PrescribedExercise[],
+  objetivo?: string
+): Promise<WorkoutTemplate>;
+export async function saveWorkoutTemplate(
+  inputOrCoachUid: SaveWorkoutTemplateInput | string,
+  nomeArg?: string,
+  exerciciosArg?: PrescribedExercise[],
+  objetivoArg?: string
+): Promise<WorkoutTemplate> {
+  const input: SaveWorkoutTemplateInput =
+    typeof inputOrCoachUid === "string"
+      ? { coachUid: inputOrCoachUid, nome: nomeArg ?? "", exercicios: exerciciosArg ?? [], objetivo: objetivoArg }
+      : inputOrCoachUid;
+  const nome = input.nome.trim().slice(0, 80);
+  if (!nome) throw new Error("Dê um nome ao modelo de série.");
+  if (!input.exercicios.length) throw new Error("Adicione pelo menos um exercício ao modelo.");
+  const ref = input.id
+    ? doc(db, "workoutTemplates", input.id)
+    : doc(collection(db, "workoutTemplates"));
+  const existing = input.id ? await getDoc(ref).catch(() => null) : null;
+  const now = Date.now();
+  const template: WorkoutTemplate = {
+    id: ref.id,
+    coachUid: input.coachUid,
+    nome,
+    objetivo: input.objetivo?.trim().slice(0, 300) || undefined,
+    exercicios: input.exercicios.slice(0, 50).map(normalizeTemplateExercise),
+    createdAt:
+      existing?.exists() && Number.isFinite(existing.data().createdAt)
+        ? Number(existing.data().createdAt)
+        : now,
+    updatedAt: now,
+  };
+  await setDoc(ref, sanitize(template) as Record<string, unknown>);
+  return template;
+}
+
+/** Modelos de série salvos pelo professor, mais recentes primeiro. */
+export async function loadWorkoutTemplates(coachUid: string): Promise<WorkoutTemplate[]> {
+  const snap = await getDocs(
+    query(collection(db, "workoutTemplates"), where("coachUid", "==", coachUid))
+  );
+  return snap.docs
+    .map((entry) => parseWorkoutTemplate(entry.id, entry.data()))
+    .filter((entry): entry is WorkoutTemplate => entry !== null)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Apaga um modelo de série (dono ou master, pelas regras). */
+export async function deleteWorkoutTemplate(templateId: string | WorkoutTemplate): Promise<void> {
+  const id = typeof templateId === "string" ? templateId : templateId.id;
+  await deleteDoc(doc(db, "workoutTemplates", id));
 }

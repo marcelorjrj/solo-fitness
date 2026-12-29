@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebaseConfig";
 import { CoachPanel } from "./CoachPanel";
 import {
@@ -144,14 +144,22 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
     }
     return positions;
   }, [guilds, guildStats]);
-  const weeklyChallenge = useMemo(
+  const weeklySorted = useMemo(
     () =>
       guilds
         .filter((guild) => guild.verificationStatus === "verified" && guild.regiao === regiao)
-        .sort((a, b) => (guildStats.get(b.guildId)?.weeklyXp ?? 0) - (guildStats.get(a.guildId)?.weeklyXp ?? 0))
-        .slice(0, 5),
+        .sort((a, b) => (guildStats.get(b.guildId)?.weeklyXp ?? 0) - (guildStats.get(a.guildId)?.weeklyXp ?? 0)),
     [guilds, guildStats, regiao]
   );
+  const weeklyChallenge = weeklySorted.slice(0, 5);
+  // Torneio guilda x guilda: pareia as melhores da região (1ª x 2ª, 3ª x 4ª...).
+  const tournamentPairs = useMemo(() => {
+    const pairs: Array<{ a: GuildDoc; b: GuildDoc | null }> = [];
+    for (let i = 0; i < Math.min(weeklySorted.length, 6); i += 2) {
+      pairs.push({ a: weeklySorted[i], b: weeklySorted[i + 1] ?? null });
+    }
+    return pairs;
+  }, [weeklySorted]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -343,6 +351,118 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
     }, "Dados da academia atualizados.");
   };
 
+  /**
+   * Cartaz imprimível da guilda (1080x1350): nome, QR de entrada e instruções.
+   * Na web gera a imagem e compartilha/baixa; no nativo, compartilha o texto
+   * com o link de entrada.
+   */
+  const shareGuildPoster = async (guild: GuildDoc) => {
+    const joinLink = `https://marcelorjrj.github.io/solo-fitness/?guilda=${guild.guildId}`;
+    const text = [
+      `⚔️ ${guild.nome} no Solo Fitness!`,
+      "Escaneie o QR Code, entre no app e peça entrada na nossa guilda.",
+      joinLink,
+    ].join("\n");
+    if (Platform.OS !== "web" || typeof document === "undefined") {
+      await Share.share({ title: `Cartaz • ${guild.nome}`, message: text }).catch(() => undefined);
+      return;
+    }
+    try {
+      const W = 1080;
+      const H = 1350;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas");
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, "#020617");
+      bg.addColorStop(0.55, "#0B1728");
+      bg.addColorStop(1, "#164E63");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "#22D3EE";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(36, 36, W - 72, H - 72);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#67E8F9";
+      ctx.font = "900 44px sans-serif";
+      ctx.fillText("⚔️ SOLO FITNESS", W / 2, 140);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "900 76px sans-serif";
+      const nameWords = guild.nome.split(/\s+/);
+      const nameLines: string[] = [];
+      let line = "";
+      for (const word of nameWords) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx.measureText(candidate).width <= W - 160 || !line) line = candidate;
+        else { nameLines.push(line); line = word; }
+      }
+      if (line) nameLines.push(line);
+      nameLines.slice(0, 2).forEach((nameLine, index) =>
+        ctx.fillText(nameLine, W / 2, 250 + index * 88)
+      );
+      const qrTop = 250 + Math.min(nameLines.length, 2) * 88 + 30;
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = "700 38px sans-serif";
+      ctx.fillText(guild.regiao, W / 2, qrTop);
+      // QR de entrada (mesma API já usada no QR da academia).
+      const qrSize = 560;
+      const qrX = (W - qrSize) / 2;
+      const qrY = qrTop + 50;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(qrX - 24, qrY - 24, qrSize + 48, qrSize + 48);
+      const qrLoaded = await new Promise<boolean>((resolve) => {
+        const img = new window.Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
+          resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = `https://api.qrserver.com/v1/create-qr-code/?size=640x640&margin=8&data=${encodeURIComponent(joinLink)}`;
+      });
+      if (!qrLoaded) {
+        ctx.fillStyle = "#0F172A";
+        ctx.font = "800 34px sans-serif";
+        ctx.fillText("Abra o link abaixo para entrar:", W / 2, qrY + qrSize / 2);
+      }
+      ctx.fillStyle = "#E2E8F0";
+      ctx.font = "800 42px sans-serif";
+      ctx.fillText("1. Escaneie o QR Code", W / 2, qrY + qrSize + 110);
+      ctx.fillText("2. Entre no app e peça entrada na guilda", W / 2, qrY + qrSize + 170);
+      ctx.fillText("3. Treine, ganhe XP e suba de rank! 🏆", W / 2, qrY + qrSize + 230);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("blob");
+      const nav = typeof navigator !== "undefined" ? navigator : undefined;
+      if (nav?.share) {
+        const file = new File([blob], `cartaz-${guild.guildId}.png`, { type: "image/png" });
+        const payload = { title: `Cartaz • ${guild.nome}`, text, files: [file] };
+        try {
+          if (!nav.canShare || nav.canShare(payload)) {
+            await nav.share(payload);
+            setNotice("Cartaz pronto para compartilhar/imprimir!");
+            return;
+          }
+        } catch (shareError) {
+          if (shareError instanceof Error && shareError.name === "AbortError") return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `cartaz-${guild.guildId}.png`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice("Cartaz baixado! Imprima e cole na academia.");
+    } catch {
+      // Sem canvas/QR: cai para o compartilhamento de texto com o link.
+      const nav = typeof navigator !== "undefined" ? navigator : undefined;
+      if (nav?.share) await nav.share({ title: `Cartaz • ${guild.nome}`, text, url: joinLink }).catch(() => undefined);
+      else setNotice(`Link de entrada da guilda: ${joinLink}`);
+    }
+  };
+
   const profileOf = (member: GuildMember): PublicProfile =>
     profiles.find((person) => person.uid === member.uid) ?? {
       uid: member.uid,
@@ -407,6 +527,50 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
               <Text style={styles.meta}>{guildStats.get(guild.guildId)?.weeklyXp ?? 0} XP na semana</Text>
             </View>
           ))}
+          <Text style={styles.sectionTitle}>⚔️ TORNEIO GUILDA X GUILDA DESTA SEMANA</Text>
+          {tournamentPairs.length === 0 ? (
+            <Text style={styles.muted}>
+              Ainda não há guildas verificadas na sua região para o torneio. Crie a sua abaixo!
+            </Text>
+          ) : tournamentPairs.length === 1 && !tournamentPairs[0].b ? (
+            <Text style={styles.muted}>
+              Só {tournamentPairs[0].a.nome} está no torneio por enquanto. Convide outra academia
+              da região para o duelo começar!
+            </Text>
+          ) : (
+            tournamentPairs.map(({ a, b }, index) => {
+              const xpA = guildStats.get(a.guildId)?.weeklyXp ?? 0;
+              const xpB = b ? guildStats.get(b.guildId)?.weeklyXp ?? 0 : 0;
+              const winnerId = !b ? a.guildId : xpA === xpB ? null : xpA > xpB ? a.guildId : b.guildId;
+              const side = (guild: GuildDoc, xp: number) => (
+                <View
+                  style={[styles.tournamentSide, winnerId === guild.guildId && styles.tournamentWinner]}
+                >
+                  <Text style={styles.body} numberOfLines={2}>
+                    {winnerId === guild.guildId ? "👑 " : ""}{guild.nome}
+                  </Text>
+                  <Text style={styles.meta}>{xp} XP na semana</Text>
+                  {winnerId === guild.guildId && <Text style={styles.winnerLabel}>VENCENDO</Text>}
+                </View>
+              );
+              return (
+                <View key={a.guildId} style={styles.tournamentPair}>
+                  <Text style={styles.meta}>Duelo {index + 1}</Text>
+                  <View style={styles.tournamentRow}>
+                    {side(a, xpA)}
+                    <Text style={styles.tournamentVs}>VS</Text>
+                    {b ? side(b, xpB) : (
+                      <View style={styles.tournamentSide}>
+                        <Text style={styles.body}>Sem adversária ainda</Text>
+                        <Text style={styles.meta}>Aguardando outra guilda</Text>
+                      </View>
+                    )}
+                  </View>
+                  {b && xpA === xpB && <Text style={styles.meta}>Empate por enquanto — quem treinar mais leva!</Text>}
+                </View>
+              );
+            })
+          )}
           <TouchableOpacity
             style={styles.smallButton}
             onPress={() => {
@@ -502,6 +666,19 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           <Text style={styles.link}>{showAll ? "Minha região" : "Todas as regiões"}</Text>
         </TouchableOpacity>
       </View>
+
+      {!loading && visibleGuilds.length === 0 && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>NENHUMA GUILDA POR AQUI AINDA</Text>
+          <Text style={styles.muted}>
+            Não achamos academia ou grupo na sua região. Veja as guildas de todas as regiões ou
+            crie a sua no formulário abaixo — leva um minutinho.
+          </Text>
+          <TouchableOpacity style={styles.joinButton} onPress={() => setShowAll(true)}>
+            <Text style={styles.joinText}>Ver guildas de todas as regiões</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {visibleGuilds.map((guild) => {
         const mine = membershipOf(guild.guildId);
@@ -720,6 +897,18 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
             </>
           )}
 
+          <Text style={styles.sectionTitle}>CARTAZ DA GUILDA</Text>
+          <Text style={styles.muted}>
+            Gera um cartaz com o nome da guilda e o QR de entrada, pronto para imprimir e colar
+            na academia.
+          </Text>
+          <TouchableOpacity
+            style={styles.joinButton}
+            onPress={() => void shareGuildPoster(manageGuild)}
+          >
+            <Text style={styles.joinText}>🖨️ Cartaz da guilda</Text>
+          </TouchableOpacity>
+
           <Text style={styles.sectionTitle}>PEDIDOS DE ENTRADA • {members.filter((m) => m.status === "pending").length}</Text>
           {members.filter((m) => m.status === "pending").length ? (
             members
@@ -754,6 +943,20 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           )}
 
           <Text style={styles.sectionTitle}>MEMBROS • {members.filter((m) => m.status === "active").length}</Text>
+          {members.filter((m) => m.status === "active").length === 0 && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.muted}>
+                Nenhum membro ativo ainda. Compartilhe o cartaz com QR na academia ou adicione
+                alunos na lista abaixo para a guilda começar a pontuar.
+              </Text>
+              <TouchableOpacity
+                style={styles.smallButton}
+                onPress={() => void shareGuildPoster(manageGuild)}
+              >
+                <Text style={styles.smallButtonText}>🖨️ Compartilhar cartaz da guilda</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           {members
             .filter((m) => m.status === "active")
             .map((member) => (
@@ -938,11 +1141,11 @@ const styles = StyleSheet.create({
   badge: { color: "#67E8F9", fontSize: 10, fontWeight: "800" },
   description: { color: "#CBD5E1", fontSize: 12, lineHeight: 18 },
   row: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
-  joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center" },
+  joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center", justifyContent: "center", minHeight: 48 },
   joinText: { color: "#06101B", fontWeight: "900", fontSize: 12 },
-  leaveButton: { borderWidth: 1, borderColor: "#64748B", padding: 9, borderRadius: 6 },
+  leaveButton: { borderWidth: 1, borderColor: "#64748B", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 48 },
   leaveText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
-  manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6 },
+  manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 48 },
   manageText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
   disabled: { opacity: 0.5 },
   card: { gap: 10, padding: 14, backgroundColor: "rgba(46,16,80,0.55)", borderWidth: 1, borderColor: "rgba(192,132,252,0.45)", borderRadius: 16 },
@@ -951,7 +1154,7 @@ const styles = StyleSheet.create({
   memberRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
   memberInfo: { flex: 1, minWidth: 120, gap: 2 },
   qrImage: { width: 180, height: 180, alignSelf: "center", borderRadius: 8, backgroundColor: "#FFFFFF" },
-  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7 },
+  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 48 },
   smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
   dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
   dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
@@ -968,4 +1171,10 @@ const styles = StyleSheet.create({
   kindChoice: { flexGrow: 1, flexBasis: 140, borderWidth: 1, borderColor: "#26364A", borderRadius: 10, padding: 12, gap: 3, backgroundColor: "#0B1728" },
   kindChoiceActive: { borderColor: "#22D3EE", backgroundColor: "#164E63" },
   kindChoiceText: { color: "#ECFEFF", fontWeight: "900", fontSize: 14 },
+  tournamentPair: { gap: 6, paddingVertical: 6 },
+  tournamentRow: { flexDirection: "row", alignItems: "stretch", gap: 8 },
+  tournamentSide: { flex: 1, minWidth: 0, gap: 2, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#26364A", backgroundColor: "#0B1728" },
+  tournamentWinner: { borderColor: "#FBBF24", backgroundColor: "rgba(120,80,4,0.35)" },
+  winnerLabel: { color: "#FBBF24", fontSize: 11, fontWeight: "900", letterSpacing: 0.6 },
+  tournamentVs: { alignSelf: "center", color: "#67E8F9", fontWeight: "900", fontSize: 13 },
 });

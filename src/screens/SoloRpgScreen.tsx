@@ -32,6 +32,10 @@ import { ShareMoment, ShareStat } from "../services/shareMoment";
 import { ShareMomentCard } from "../components/ShareMomentCard";
 import { enableReminders, notifyNow, remindersEnabled } from "../services/reminders";
 import { PlayerWithExtraMission } from "../services/extraDailyMission";
+import { RetentionCards } from "../components/RetentionCards";
+import { PrivacyModal } from "../components/PrivacyModal";
+import { isPremiumTrialActive, logLocalEvent, seasonInfo, weeklyEvent } from "../services/events";
+import { SHOP_ITEMS } from "../services/shop";
 import {
   HunterPrescriptionItem,
   loadHunterPrescriptions,
@@ -49,6 +53,43 @@ function weekKey(date = new Date()): string {
   monday.setDate(monday.getDate() - day);
   return localDateKey(monday);
 }
+/**
+ * Campos de retenção do estado (trial Premium, horário típico, selo da
+ * temporada, aviso de ofensiva). Tipados aqui para a tela não depender
+ * da ordem em que os serviços declaram os campos no PlayerRPGState.
+ */
+interface RetentionFields {
+  premiumTrialUntil?: number | null;
+  premiumTrialUsed?: boolean;
+  typicalWorkoutHour?: number | null;
+  lastWorkoutHourSample?: number | null;
+  seasonSeal?: string | null;
+  seasonRewardClaimedMonth?: string | null;
+  streakBrokenNoticeDate?: string | null;
+}
+type PlayerWithRetention = PlayerRPGState & RetentionFields;
+
+/** Registro local de evento (login/conclusão/trial); nunca quebra o fluxo. */
+function safeLogEvent(nome: string) {
+  try {
+    const result = logLocalEvent(nome) as unknown;
+    if (result && typeof (result as { catch?: unknown }).catch === "function") {
+      (result as Promise<unknown>).catch(() => undefined);
+    }
+  } catch {
+    // telemetria local é opcional
+  }
+}
+
+/** Dias inteiros entre duas chaves "AAAA-MM-DD" (b - a). */
+function daysBetweenKeys(a: string, b: string): number {
+  const toUtc = (key: string) => {
+    const [year, month, day] = key.split("-").map(Number);
+    return Date.UTC(year, (month || 1) - 1, day || 1);
+  };
+  return Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
+}
+
 function getFirebaseErrorMessage(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) {
     const code = String((error as { code?: unknown }).code);
@@ -116,6 +157,7 @@ export function SoloRpgScreen() {
   const [locationGranted, setLocationGranted] = useState<boolean | null>(null);
   const [professionalProfile, setProfessionalProfile] = useState<ProfessionalProfile | null>(null);
   const [professionalMode, setProfessionalMode] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const [staffGuilds, setStaffGuilds] = useState<GuildDoc[]>([]);
   const notifiedRef = useRef<Set<string>>(new Set());
   const playerRef = useRef(player);
@@ -123,7 +165,12 @@ export function SoloRpgScreen() {
   const lastPrescriptionSyncAtRef = useRef(0);
   useEffect(() => { playerRef.current = player; }, [player]);
 
-  const persistLocallyAndToCloud = useCallback(async (nextState: PlayerRPGState, currentUser: User | null, feedback?: string) => {
+  const persistLocallyAndToCloud = useCallback(async (
+    nextState: PlayerRPGState,
+    currentUser: User | null,
+    feedback?: string,
+    opts?: { trained?: boolean; eventCategory?: string }
+  ) => {
     // Ofensiva + XP semanal: qualquer ganho de XP conta como dia treinado.
     let finalState = nextState;
     let finalFeedback = feedback;
@@ -132,11 +179,15 @@ export function SoloRpgScreen() {
     const completedBefore = new Set(
       playerRef.current.desafiosDiarios.filter((q) => q.concluida).map((q) => q.id)
     );
-    const trainedSignal =
-      nextState.desafiosDiarios.some((q) => q.concluida && !completedBefore.has(q.id)) ||
-      ((nextState as PlayerWithExtraMission).extraDailyMission?.status === "completed" &&
-        (playerRef.current as PlayerWithExtraMission).extraDailyMission?.status !== "completed");
-    if (gainedXp > 0 || trainedSignal) {
+    const newlyCompleted = nextState.desafiosDiarios.filter(
+      (q) => q.concluida && !completedBefore.has(q.id)
+    );
+    const extraCompletedNow =
+      (nextState as PlayerWithExtraMission).extraDailyMission?.status === "completed" &&
+      (playerRef.current as PlayerWithExtraMission).extraDailyMission?.status !== "completed";
+    const trainedSignal = newlyCompleted.length > 0 || extraCompletedNow;
+    if (trainedSignal || opts?.trained) safeLogEvent("treino_concluido");
+    if (gainedXp > 0 || trainedSignal || opts?.trained) {
       const today = localDateKey();
       const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
       const last = nextState.streakLastDate;
@@ -165,8 +216,44 @@ export function SoloRpgScreen() {
         weeklyXp += bonus;
         xp += bonus;
         while (xp >= getXpForNextLevel(nivel)) { xp -= getXpForNextLevel(nivel); nivel += 1; }
-        bonusNote = ` Bônus de ofensiva: +${bonus} XP!`;
+        bonusNote += ` Bônus de ofensiva: +${bonus} XP!`;
       }
+      // Bônus do evento da semana: +bonusPct% sobre o XP ganho quando a
+      // categoria bate (missão recém-concluída, Missão Extra de cardio/
+      // volume ou corrida, que informa a categoria em opts.eventCategory).
+      const evento = weeklyEvent(new Date());
+      // Categorias do evento: corrida/forca/pernas/guilda. Missão de
+      // cardio conta como corrida; treino de guilda aprovado pelo
+      // professor informa opts.eventCategory="guilda".
+      const categoriasTreinadas = new Set<string>(
+        newlyCompleted.map((q) => (q.categoria === "cardio" ? "corrida" : q.categoria))
+      );
+      if (extraCompletedNow) {
+        const kind = (nextState as PlayerWithExtraMission).extraDailyMission?.kind;
+        if (kind === "cardio") categoriasTreinadas.add("corrida");
+        if (kind === "volume") categoriasTreinadas.add("forca");
+      }
+      if (opts?.eventCategory) categoriasTreinadas.add(opts.eventCategory);
+      if (gainedXp > 0 && categoriasTreinadas.has(String(evento.categoria))) {
+        const bonusPct = evento.bonusPct || 20;
+        const eventBonus = Math.round((gainedXp * bonusPct) / 100);
+        if (eventBonus > 0) {
+          weeklyXp += eventBonus;
+          xp += eventBonus;
+          while (xp >= getXpForNextLevel(nivel)) { xp -= getXpForNextLevel(nivel); nivel += 1; }
+          bonusNote += ` 🎉 Evento da semana (${evento.titulo}): +${eventBonus} XP bônus!`;
+        }
+      }
+      // Horário típico de treino (média simples com o anterior), para o
+      // lembrete inteligente ao abrir o app.
+      const retentionNext = nextState as PlayerWithRetention;
+      const horaAgora = new Date().getHours();
+      const typicalWorkoutHour =
+        trainedSignal || opts?.trained
+          ? retentionNext.typicalWorkoutHour == null
+            ? horaAgora
+            : Math.round((retentionNext.typicalWorkoutHour + horaAgora) / 2)
+          : retentionNext.typicalWorkoutHour;
       finalState = {
         ...nextState,
         nivel,
@@ -177,9 +264,14 @@ export function SoloRpgScreen() {
         weeklyXp,
         weeklyXpWeekKey: currentWeek,
         streakFreezes: useFreeze ? (nextState.streakFreezes ?? 1) - 1 : nextState.streakFreezes,
-      };
+        typicalWorkoutHour,
+        lastWorkoutHourSample:
+          trainedSignal || opts?.trained ? horaAgora : retentionNext.lastWorkoutHourSample,
+      } as PlayerWithRetention;
       if (last !== today) {
         finalFeedback = `${feedback ? `${feedback} ` : ""}🔥 Ofensiva: ${streak} ${streak === 1 ? "dia" : "dias"} seguidos!${bonusNote}`;
+      } else if (bonusNote) {
+        finalFeedback = `${feedback ? `${feedback} ` : ""}${bonusNote.trim()}`;
       }
     }
     playerRef.current = finalState;
@@ -211,7 +303,10 @@ export function SoloRpgScreen() {
   }, []);
 
   const isMaster = isMasterEmail(user?.email);
-  const isPremium = isMaster || isPremiumActive(premiumGrant);
+  const retentionPlayer = player as PlayerWithRetention;
+  const trialActive = isPremiumTrialActive(player);
+  const isPremium = isMaster || isPremiumActive(premiumGrant) || trialActive;
+  const trialAvailable = !isPremium && retentionPlayer.premiumTrialUsed !== true;
   const canOpenProfessional =
     isMaster ||
     (professionalProfile?.status === "verified" && professionalProfile.tipo === "professor") ||
@@ -228,6 +323,7 @@ export function SoloRpgScreen() {
     nivel: state.nivel,
     regiao: state.regiao,
     premium: isPremium,
+    inviteCode: currentUser?.uid.slice(0, 8).toUpperCase(),
   }), [isPremium]);
 
   const dropMoment = useCallback((currentUser: User | null, state: PlayerRPGState, item: RPGItem, source: string) => {
@@ -250,7 +346,10 @@ export function SoloRpgScreen() {
     const reconciled = reconcileHunterPrescribedState(playerRef.current, items);
     if (!reconciled.changed) return;
     const banner = reconciled.notices.length ? reconciled.notices.join(" | ") : undefined;
-    await persistLocallyAndToCloud(reconciled.state, currentUser, banner);
+    await persistLocallyAndToCloud(reconciled.state, currentUser, banner, {
+      trained: reconciled.notices.some((notice) => notice.includes("aprovado")),
+      eventCategory: "guilda",
+    });
     if (reconciled.notices.some((notice) => notice.includes("aprovado"))) {
       recordActivity(currentUser.uid, currentUser.displayName, {
         tipo: "treino",
@@ -314,6 +413,7 @@ export function SoloRpgScreen() {
         const cached = await readCachedPlayerState(currentUser.uid);
         if (cached) { playerRef.current = cached; setPlayer(cached); setLoadingState(false); }
         const loaded = await loadAndSyncPlayerState(currentUser.uid);
+        safeLogEvent("login");
         playerRef.current = loaded.state;
         setPlayer(loaded.state); setCloudStatus("saved");
         if (loaded.mensagemSistema) setSystemBanner(loaded.mensagemSistema);
@@ -426,6 +526,30 @@ export function SoloRpgScreen() {
     return () => clearInterval(timer);
   }, []);
 
+  // Lembrete inteligente: treinou ontem, ainda não hoje e já passou do
+  // horário típico de treino -> avisa uma vez ao abrir (notificação + banner).
+  useEffect(() => {
+    if (loadingState || !user) return;
+    const state = playerRef.current as PlayerWithRetention;
+    const typical = state.typicalWorkoutHour;
+    if (typical == null) return;
+    const today = localDateKey();
+    const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
+    const key = `smart-reminder-${today}`;
+    if (
+      state.streakLastDate === yesterday &&
+      new Date().getHours() >= typical &&
+      !notifiedRef.current.has(key)
+    ) {
+      notifiedRef.current.add(key);
+      void notifyNow(
+        "⚔️ Hora do seu treino, caçador!",
+        "Você costuma treinar por volta desse horário. Complete uma missão e mantenha a ofensiva 🔥"
+      );
+      setSystemBanner("⚔️ Hora do seu treino! Você treinou ontem e ainda não treinou hoje — mantenha a ofensiva 🔥");
+    }
+  }, [loadingState, user, player.streakLastDate, retentionPlayer.typicalWorkoutHour]);
+
   const handleTabPress = (tabKey: ActiveTab) => {
     setActiveTab(tabKey);
     if (user && (tabKey === "inicio" || tabKey === "treinar" || tabKey === "inventario" || tabKey === "guilda")) {
@@ -480,7 +604,9 @@ export function SoloRpgScreen() {
         stats: feedback.share.stats,
       }));
     }
-    await persistLocallyAndToCloud(nextState, user, message);
+    await persistLocallyAndToCloud(nextState, user, message, {
+      trained: Boolean(feedback.share || feedback.activity),
+    });
     if (user && feedback.activity) {
       recordActivity(user.uid, user.displayName, feedback.activity);
     }
@@ -535,7 +661,7 @@ export function SoloRpgScreen() {
           { label: "XP ganho", value: `+${result.xpEarned}` },
         ],
       }));
-      await persistLocallyAndToCloud(result.state, user, `Corrida salva: ${result.session.distanceKm.toFixed(2)} km • +${result.xpEarned} XP • ${runNames}${result.leveledUp ? " • NÍVEL AUMENTADO!" : ""}`);
+      await persistLocallyAndToCloud(result.state, user, `Corrida salva: ${result.session.distanceKm.toFixed(2)} km • +${result.xpEarned} XP • ${runNames}${result.leveledUp ? " • NÍVEL AUMENTADO!" : ""}`, { trained: true, eventCategory: "corrida" });
       if (user) {
         recordActivity(user.uid, user.displayName, {
           tipo: "corrida",
@@ -561,6 +687,71 @@ export function SoloRpgScreen() {
       "🧪 Poção Premium coletada: XP em dobro por 24 horas!"
     );
   };
+  /** Teste Premium grátis: 7 dias, uma única vez por conta, sem cartão. */
+  const handleStartTrial = () => {
+    const current = playerRef.current as PlayerWithRetention;
+    if (current.premiumTrialUsed === true || isPremiumTrialActive(current, Date.now())) {
+      setSystemBanner("⭐ Você já usou o teste grátis do Premium.");
+      return;
+    }
+    safeLogEvent("premium_trial_iniciado");
+    void persistLocallyAndToCloud(
+      {
+        ...current,
+        premiumTrialUsed: true,
+        premiumTrialUntil: Date.now() + 7 * 86_400_000,
+      } as PlayerWithRetention,
+      user,
+      "⭐ Teste Premium ativado por 7 dias! Treino Livre e todos os benefícios liberados, sem cartão."
+    );
+  };
+
+  const freezePrice =
+    SHOP_ITEMS.find((item) => item.id === "congelar-ofensiva")?.preco ?? 500;
+
+  /** Salva a ofensiva quebrada: volta o último dia para ontem e treinar hoje continua a sequência. */
+  const restoreStreak = (payWithCoins: boolean) => {
+    const current = playerRef.current as PlayerWithRetention;
+    const yesterday = localDateKey(new Date(Date.now() - 86_400_000));
+    void persistLocallyAndToCloud(
+      {
+        ...current,
+        streakLastDate: yesterday,
+        streakBrokenNoticeDate: localDateKey(),
+        streakFreezes: payWithCoins
+          ? current.streakFreezes
+          : Math.max(0, (current.streakFreezes ?? 0) - 1),
+        moedas: payWithCoins ? (current.moedas ?? 0) - freezePrice : current.moedas,
+      } as PlayerWithRetention,
+      user,
+      `🧊 Ofensiva de ${current.streakDays ?? 0} dias salva! Treine hoje para continuar a sequência.`
+    );
+  };
+  const dismissStreakBroken = () => {
+    void persistLocallyAndToCloud(
+      { ...(playerRef.current as PlayerWithRetention), streakBrokenNoticeDate: localDateKey() } as PlayerWithRetention,
+      user
+    );
+  };
+
+  /**
+   * Selo da temporada (versão cliente, simplificada): se a semana com XP
+   * registrada ficou no mês anterior e o selo daquele mês ainda não foi
+   * coletado, libera o botão. Limitação: sem servidor, não confere o
+   * top 3 real da região — vale o XP semanal registrado no aparelho/conta.
+   */
+  const claimSeasonSeal = (sourceMonth: string, currentMonth: string) => {
+    void persistLocallyAndToCloud(
+      {
+        ...(playerRef.current as PlayerWithRetention),
+        seasonSeal: sourceMonth,
+        seasonRewardClaimedMonth: currentMonth,
+      } as PlayerWithRetention,
+      user,
+      "🎖️ Selo da temporada coletado! Parabéns pelo mês de treinos, caçador."
+    );
+  };
+
   const handleUseLocation = async () => {
     const detected = await detectCurrentRegion();
     setLocationGranted(await hasLocationPermission());
@@ -621,6 +812,40 @@ export function SoloRpgScreen() {
       </SafeAreaView>
     );
   }
+
+  const eventoSemana = weeklyEvent(new Date());
+  const temporada = seasonInfo(new Date());
+  const todayKey = localDateKey();
+  const streakGapDays = player.streakLastDate
+    ? daysBetweenKeys(player.streakLastDate, todayKey)
+    : 0;
+  const streakBroken =
+    streakGapDays >= 2 &&
+    (player.streakDays ?? 0) > 1 &&
+    retentionPlayer.streakBrokenNoticeDate !== todayKey
+      ? {
+          streakDays: player.streakDays ?? 0,
+          freezes: player.streakFreezes ?? 0,
+          freezePrice,
+          moedas: player.moedas ?? 0,
+          onUseFreeze: () => restoreStreak(false),
+          onBuyFreeze: () => restoreStreak(true),
+          onDismiss: dismissStreakBroken,
+        }
+      : null;
+  const weeklyXpMonth = player.weeklyXpWeekKey?.slice(0, 7) ?? null;
+  const canClaimSeal = Boolean(
+    weeklyXpMonth &&
+      weeklyXpMonth < temporada.monthKey &&
+      (player.weeklyXp ?? 0) > 0 &&
+      retentionPlayer.seasonRewardClaimedMonth !== temporada.monthKey &&
+      retentionPlayer.seasonSeal !== weeklyXpMonth
+  );
+  const seasonSealLabel = retentionPlayer.seasonSeal
+    ? /^\d{4}-\d{2}$/.test(retentionPlayer.seasonSeal)
+      ? `Temporada ${retentionPlayer.seasonSeal.slice(5, 7)}/${retentionPlayer.seasonSeal.slice(0, 4)}`
+      : retentionPlayer.seasonSeal
+    : null;
 
   const tabs: Array<{ key: ActiveTab; label: string; icon: string }> = [
     { key: "inicio", label: "Início", icon: "🏠" }, { key: "treinar", label: "Treinar", icon: "⚔️" }, { key: "guilda", label: "Guilda", icon: "🏰" }, { key: "inventario", label: "Itens", icon: "🎒" }, { key: "pessoas", label: "Pessoas", icon: "👥" },
@@ -767,6 +992,24 @@ export function SoloRpgScreen() {
             <Text style={styles.bigTrainText}>▶ TREINAR HOJE</Text>
             <Text style={styles.bigTrainHint}>Missões do dia para ganhar XP</Text>
           </Pressable>
+          <RetentionCards
+            weeklyEvent={{
+              titulo: eventoSemana.titulo,
+              descricao: eventoSemana.descricao,
+              bonusPct: eventoSemana.bonusPct || 20,
+            }}
+            season={{
+              titulo: temporada.titulo,
+              diasRestantes: temporada.diasRestantes,
+              selo: seasonSealLabel,
+              canClaimSeal,
+              onClaimSeal:
+                canClaimSeal && weeklyXpMonth
+                  ? () => claimSeasonSeal(weeklyXpMonth, temporada.monthKey)
+                  : undefined,
+            }}
+            streakBroken={streakBroken}
+          />
           {locationGranted === false && player.locationPromptDismissed !== true && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>📍 RANKING DA SUA CIDADE</Text>
@@ -845,7 +1088,9 @@ export function SoloRpgScreen() {
           <PremiumPanel
             isPremium={isPremium}
             isMaster={isMaster}
-            expiresAt={premiumGrant?.expiresAt ?? null}
+            expiresAt={premiumGrant?.expiresAt ?? (trialActive ? retentionPlayer.premiumTrialUntil ?? null : null)}
+            onStartTrial={handleStartTrial}
+            trialAvailable={trialAvailable}
             potionAvailable={player.premiumPotionWeekKey !== weekKey()}
             onCollectPotion={handleCollectPremiumPotion}
             dismissed={player.premiumCardDismissedWeekKey === weekKey()}
@@ -892,6 +1137,14 @@ export function SoloRpgScreen() {
               })}
             </View>
           )}
+          <TouchableOpacity
+            style={styles.privacyLink}
+            onPress={() => setShowPrivacy(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir privacidade e termos"
+          >
+            <Text style={styles.privacyLinkText}>🔒 Privacidade e termos</Text>
+          </TouchableOpacity>
         </View>}
         {activeTab === "treinar" && <View style={styles.sectionGap}>
           <View style={styles.segmentRow}>{trainModes.map((mode) => {
@@ -916,7 +1169,7 @@ export function SoloRpgScreen() {
                 <Text style={styles.statLine}>
                   🔒 O Treino Livre é um benefício Premium: monte seu treino com o catálogo de exercícios.
                 </Text>
-                <PremiumPanel isPremium={false} />
+                <PremiumPanel isPremium={false} onStartTrial={handleStartTrial} trialAvailable={trialAvailable} />
               </View>
             ))}
           {trainMode === "corrida" && <RunningPanel history={runHistory} totalRunKm={totalRunKm} saving={savingState} onComplete={handleRunComplete} />}
@@ -932,7 +1185,7 @@ export function SoloRpgScreen() {
             onViewInventory={() => setActiveTab("inventario")}
           />
         )}
-        {activeTab === "inventario" && <InventoryMarketPanel player={player} isPremium={isPremium} onUpdatePlayer={handleInventoryUpdate} />}
+        {activeTab === "inventario" && <InventoryMarketPanel player={player} isPremium={isPremium} onUpdatePlayer={handleInventoryUpdate} onGoToQuests={() => { setActiveTab("treinar"); setTrainMode("missoes"); }} />}
         {activeTab === "pessoas" && user && (
           <View style={styles.sectionGap}>
             <View style={styles.segmentRow}>
@@ -965,6 +1218,7 @@ export function SoloRpgScreen() {
         )}
       </View>
     </ScrollView>
+    <PrivacyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} />
     {!professionalMode && (
       <View style={[styles.bottomBar, { borderTopColor: theme.border }]}>
         {tabs.map((tab) => {
@@ -982,8 +1236,8 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24, width: "100%", maxWidth: "100%", overflow: "hidden" }, pageContent: { width: "100%", maxWidth: 820, minWidth: 0, alignSelf: "center", gap: 12, overflow: "hidden" }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "rgba(10,25,47,0.72)", borderWidth: 1, borderColor: "rgba(56,189,248,0.35)", borderRadius: 14, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 24, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10 }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, backgroundColor: "rgba(11,42,58,0.78)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 14, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, paddingHorizontal: 8, paddingVertical: 10, borderWidth: 1, borderColor: "rgba(148,163,184,0.35)", borderRadius: 12, backgroundColor: "rgba(15,23,42,0.78)", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 14, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 14, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
-  logoutLink: { paddingHorizontal: 6, paddingVertical: 6 },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24, width: "100%", maxWidth: "100%", overflow: "hidden" }, pageContent: { width: "100%", maxWidth: 820, minWidth: 0, alignSelf: "center", gap: 12, overflow: "hidden" }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "rgba(10,25,47,0.72)", borderWidth: 1, borderColor: "rgba(56,189,248,0.35)", borderRadius: 14, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 24, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10, minHeight: 48, justifyContent: "center" }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, minHeight: 52, justifyContent: "center", backgroundColor: "rgba(11,42,58,0.78)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 14, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, minHeight: 52, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 10, borderWidth: 1, borderColor: "rgba(148,163,184,0.35)", borderRadius: 12, backgroundColor: "rgba(15,23,42,0.78)", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 14, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 14, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
+  logoutLink: { paddingHorizontal: 10, paddingVertical: 6, minHeight: 48, justifyContent: "center" },
   logoutLinkText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
   bigTrainBtn: { width: "100%", maxWidth: "100%", alignSelf: "stretch", backgroundColor: "#EA580C", borderColor: "#FB923C", borderWidth: 1, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3, shadowColor: "#EF4444", shadowOpacity: 0.55, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
   bigTrainText: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", letterSpacing: 0.5 },
@@ -1018,4 +1272,6 @@ const styles = StyleSheet.create({
   tileTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
   tileHint: { color: "#E2E8F0", fontSize: 12, lineHeight: 16 },
   pressedBtn: { transform: [{ scale: 0.97 }], opacity: 0.92 },
+  privacyLink: { minHeight: 52, alignItems: "center", justifyContent: "center", paddingVertical: 10 },
+  privacyLinkText: { color: "#7DD3FC", fontSize: 15, fontWeight: "800", textDecorationLine: "underline" },
 });

@@ -330,6 +330,34 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             <Text style={styles.link}>Atualizar</Text>
           </TouchableOpacity>
         </View>
+        {others.length > 0 &&
+          !connections.some((link) => link.status === "accepted") && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.muted}>
+                Você ainda não tem amigos no app. Toque em "Adicionar" em alguém abaixo ou convide
+                um amigo de verdade para treinar junto! 🤝
+              </Text>
+              <TouchableOpacity
+                style={styles.primaryButton}
+                disabled={saving}
+                onPress={() =>
+                  void run(async () => {
+                    const link = `https://marcelorjrj.github.io/solo-fitness/?convite=${inviteCodeFor(uid)}`;
+                    const text = `⚔️ Entra no Solo Fitness comigo! Treine, suba de nível e dispute o ranking da nossa cidade. Use meu convite e ganhe +100 XP: ${link}`;
+                    if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.share) {
+                      await navigator.share({ title: "Solo Fitness", text, url: link });
+                    } else if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.clipboard) {
+                      await navigator.clipboard.writeText(text);
+                    } else {
+                      await Share.share({ message: text });
+                    }
+                  }, "Convite pronto para compartilhar!")
+                }
+              >
+                <Text style={styles.primaryText}>Convidar um amigo (+100 XP)</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         {others.length ? (
           others.map((person) => {
             const link = connectionFor(person.uid);
@@ -351,6 +379,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                         sexo: person.avatarSexo,
                         aura: person.avatarAura,
                         equipados: person.avatarEquipados,
+                        avatarCosmeticos: person.avatarCosmeticos,
                       },
                     })
                   }
@@ -549,11 +578,35 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             );
           })
         ) : (
-          <Text style={styles.muted}>Ninguém mais por aqui ainda. Quando outra pessoa entrar no app, ela aparece nesta lista.</Text>
+          <View style={{ gap: 8 }}>
+            <Text style={styles.muted}>
+              Ninguém mais por aqui ainda. Convide um amigo para ser o primeiro — vocês dois
+              ganham +100 XP!
+            </Text>
+            <TouchableOpacity
+              style={styles.primaryButton}
+              disabled={saving}
+              onPress={() =>
+                void run(async () => {
+                  const link = `https://marcelorjrj.github.io/solo-fitness/?convite=${inviteCodeFor(uid)}`;
+                  const text = `⚔️ Entra no Solo Fitness comigo! Treine, suba de nível e dispute o ranking da nossa cidade. Use meu convite e ganhe +100 XP: ${link}`;
+                  if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.share) {
+                    await navigator.share({ title: "Solo Fitness", text, url: link });
+                  } else if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.clipboard) {
+                    await navigator.clipboard.writeText(text);
+                  } else {
+                    await Share.share({ message: text });
+                  }
+                }, "Convite pronto para compartilhar!")
+              }
+            >
+              <Text style={styles.primaryText}>Convidar um amigo (+100 XP)</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
-      <ProfileActivityModal profile={selectedProfile} onClose={() => setSelectedProfile(null)} />
+      <ProfileActivityModal profile={selectedProfile} onClose={() => setSelectedProfile(null)} viewerUid={uid} />
 
       {chatWith && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setChatWith(null)}>
@@ -802,14 +855,14 @@ const styles = StyleSheet.create({
   messageInput: { flex: 1, minHeight: 44 },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7 },
+  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, minHeight: 48 },
   primaryText: { color: "#06101B", fontSize: 12, fontWeight: "900" },
-  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7 },
+  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 48 },
   smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
-  ghostButton: { paddingHorizontal: 8, paddingVertical: 7 },
+  ghostButton: { paddingHorizontal: 8, paddingVertical: 7, justifyContent: "center", minHeight: 48 },
   ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
   disabled: { opacity: 0.5 },
-  personTap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
+  personTap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 48 },
   avatar: { width: 72, height: 72, borderRadius: 36 },
   avatarSmall: { width: 42, height: 42, borderRadius: 21 },
   avatarFallback: { backgroundColor: "#164E63", alignItems: "center", justifyContent: "center" },
