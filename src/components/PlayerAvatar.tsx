@@ -14,6 +14,10 @@ interface PlayerAvatarProps {
   player: PlayerRPGState;
   onChangeAppearance?: (nextAparencia: PlayerRPGState["aparencia"]) => void;
   isPremium?: boolean;
+  /** Começa com personalizar (sexo/aura) aberto — usado ao tocar no caçador do Início. */
+  customInitiallyOpen?: boolean;
+  /** Esconde palco/stats duplicados quando o caçador grande já está na tela (Início). */
+  hideStage?: boolean;
 }
 
 const AURAS = [
@@ -42,8 +46,8 @@ const SLOTS_ORDEM: Array<{ slot: EquipmentSlot; label: string; icon: string }> =
   { slot: "acessorio", label: "Arma/Acessório", icon: "⚔️" },
 ];
 
-export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: PlayerAvatarProps) {
-  const [customOpen, setCustomOpen] = useState(false);
+export function PlayerAvatar({ player, onChangeAppearance, isPremium = false, customInitiallyOpen = false, hideStage = false }: PlayerAvatarProps) {
+  const [customOpen, setCustomOpen] = useState(customInitiallyOpen);
   const statsEfetivos = getTotalEffectiveStats(player);
 
   const itemCabeca = player.equipados.cabeca;
@@ -87,30 +91,19 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
         player.equippedCosmetics?.moldura ? { borderColor: player.equippedCosmetics.moldura, borderWidth: 2 } : null,
       ]}
     >
-      <Text style={styles.title}>AVATAR DO CAÇADOR{player.titulo ? ` • ${player.titulo}` : ""}</Text>
+      <Text style={styles.title}>
+        {hideStage ? "🎨 PERSONALIZAR" : `AVATAR DO CAÇADOR${player.titulo ? ` • ${player.titulo}` : ""}`}
+      </Text>
 
-      <View style={styles.avatarStage}>
-        {/* Moldura, aura maior que o boneco e respiração vivem no HunterSprite. */}
-        <HunterSprite player={player} size={168} />
-      </View>
+      {!hideStage && (
+        <View style={styles.avatarStage}>
+          {/* Moldura, aura maior que o boneco e respiração vivem no HunterSprite. */}
+          <HunterSprite player={player} size={168} />
+        </View>
+      )}
 
-      {/* Status Totais (Base + Equipamentos) */}
-      <View style={styles.statsGrid}>
-        <Text style={styles.statChip}>FOR: {statsEfetivos.forca}</Text>
-        <Text style={styles.statChip}>AGI: {statsEfetivos.agilidade}</Text>
-        <Text style={styles.statChip}>RES: {statsEfetivos.resistencia}</Text>
-        <Text style={styles.statChip}>VIT: {statsEfetivos.vitalidade}</Text>
-      </View>
-
-      {/* Slots Equipados */}
-      <View style={styles.slotsList}>
-        {SLOTS_ORDEM.map(({ slot, label, icon }) =>
-          renderSlotBadge(slot, label, icon, player.equipados[slot])
-        )}
-      </View>
-
-      {/* Personalização de Aparência */}
-      {onChangeAppearance && (
+      {/* Personalização de Aparência (sexo/aura): no Início abre ao tocar no caçador. */}
+      {onChangeAppearance && !hideStage && (
         <TouchableOpacity style={styles.customToggle} onPress={() => setCustomOpen((open) => !open)}>
           <Text style={styles.customToggleText}>
             🎨 Personalizar avatar {customOpen ? "▲ fechar" : "▼ abrir"}
@@ -119,8 +112,6 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
       )}
       {onChangeAppearance && customOpen && (
         <View style={styles.customBox}>
-          <Text style={styles.customTitle}>PERSONALIZAR APARÊNCIA</Text>
-
           <Text style={styles.subLabel}>Avatar</Text>
           <View style={styles.auraRow}>
             {([
@@ -162,6 +153,22 @@ export function PlayerAvatar({ player, onChangeAppearance, isPremium = false }: 
           </View>
         </View>
       )}
+
+      {!hideStage && (
+        <View style={styles.statsGrid}>
+          <Text style={styles.statChip}>FOR: {statsEfetivos.forca}</Text>
+          <Text style={styles.statChip}>AGI: {statsEfetivos.agilidade}</Text>
+          <Text style={styles.statChip}>RES: {statsEfetivos.resistencia}</Text>
+          <Text style={styles.statChip}>VIT: {statsEfetivos.vitalidade}</Text>
+        </View>
+      )}
+
+      {/* Slots Equipados */}
+      <View style={styles.slotsList}>
+        {SLOTS_ORDEM.map(({ slot, label, icon }) =>
+          renderSlotBadge(slot, label, icon, player.equipados[slot])
+        )}
+      </View>
     </View>
   );
 }
@@ -176,7 +183,7 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 10,
   },
-  title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
+  title: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", letterSpacing: 0.5 },
   avatarStage: { alignItems: "center", justifyContent: "center", paddingVertical: 6, minHeight: 330 },
   auraRing: {
     width: 128,
@@ -225,21 +232,21 @@ const styles = StyleSheet.create({
   },
   slotTexts: { flex: 1, minWidth: 0, gap: 2 },
   slotLabel: { color: "#9CA3AF", fontSize: 12, fontWeight: "700" },
-  slotValue: { color: "#F9FAFB", fontSize: 13, fontWeight: "800" },
-  customToggle: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 11, alignItems: "center", justifyContent: "center", minHeight: 52 },
-  customToggleText: { color: "#ECFEFF", fontWeight: "900", fontSize: 13 },
+  slotValue: { color: "#F9FAFB", fontSize: 15, fontWeight: "800" },
+  customToggle: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 14, padding: 12, alignItems: "center", justifyContent: "center", minHeight: 58 },
+  customToggleText: { color: "#ECFEFF", fontWeight: "900", fontSize: 16 },
   customBox: { gap: 8, marginTop: 4, borderTopColor: "#1F2937", borderTopWidth: 1, paddingTop: 10 },
   customTitle: { color: "#E5E7EB", fontSize: 13, fontWeight: "800" },
-  subLabel: { color: "#9CA3AF", fontSize: 12, fontWeight: "600" },
+  subLabel: { color: "#C7D6F5", fontSize: 15, fontWeight: "800" },
   swatchesRow: { flexDirection: "row", gap: 8 },
   swatch: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: "transparent" },
   swatchActive: { borderColor: "#38BDF8" },
   auraRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   auraBtn: {
     backgroundColor: "#1F2937",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 56,
     justifyContent: "center",
     borderRadius: 6,
     borderWidth: 1,
@@ -248,5 +255,5 @@ const styles = StyleSheet.create({
   auraBtnActive: { borderColor: "#38BDF8", backgroundColor: "#1E3A8A" },
   customNote: { color: "#6B7280", fontSize: 11, fontStyle: "italic" },
   sexoBtn: { paddingHorizontal: 14, paddingVertical: 9 },
-  auraBtnText: { color: "#F9FAFB", fontSize: 11, fontWeight: "700" },
+  auraBtnText: { color: "#F9FAFB", fontSize: 14, fontWeight: "800" },
 });

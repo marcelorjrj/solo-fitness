@@ -31,11 +31,10 @@ export interface StreakBrokenCardData {
 }
 
 /**
- * Cards de retenção do Início: evento da semana (+XP na categoria),
- * temporada mensal (dias restantes e selo coletável) e aviso de ofensiva
- * quebrada com resgate por congelamento. Só apresentação: as regras e a
- * persistência vivem na SoloRpgScreen. Botões grandes (minHeight 48)
- * para quem tem pouca prática com celular.
+ * Faixa compacta do Início: evento da semana, temporada e ofensiva
+ * quebrada em ícone + número, sem texto longo. A única descrição curta
+ * mantida é a da ofensiva quebrada (consequência + próximo passo).
+ * Regras e persistência vivem na SoloRpgScreen; botões >= 56.
  */
 export function RetentionCards({
   weeklyEvent,
@@ -50,13 +49,12 @@ export function RetentionCards({
   return (
     <View style={styles.wrap}>
       {streakBroken ? (
-        <View style={[styles.card, styles.cardStreak]}>
-          <Text style={styles.cardTitle}>💔 Sua ofensiva quebrou</Text>
-          <Text style={styles.body}>
-            Você ficou dias sem treinar e sua ofensiva de {streakBroken.streakDays}{" "}
-            {streakBroken.streakDays === 1 ? "dia" : "dias"} está em risco. Use um congelamento
-            para salvar a ofensiva e treine hoje para continuar.
+        <View style={[styles.strip, styles.stripStreak]}>
+          <Text style={styles.stripTitle}>
+            💔 Ofensiva de {streakBroken.streakDays}{" "}
+            {streakBroken.streakDays === 1 ? "dia" : "dias"} em risco
           </Text>
+          <Text style={styles.body}>Salve a ofensiva e treine hoje para continuar.</Text>
           {streakBroken.freezes > 0 ? (
             <TouchableOpacity
               style={[styles.btn, styles.btnStreak]}
@@ -81,7 +79,7 @@ export function RetentionCards({
             </TouchableOpacity>
           ) : (
             <Text style={styles.body}>
-              Um congelamento custa {streakBroken.freezePrice} moedas na loja (você tem{" "}
+              Congelamento: {streakBroken.freezePrice} moedas na loja (você tem{" "}
               {streakBroken.moedas}). Treine hoje e comece uma nova ofensiva!
             </Text>
           )}
@@ -97,25 +95,22 @@ export function RetentionCards({
       ) : null}
 
       {weeklyEvent ? (
-        <View style={[styles.card, styles.cardEvent]}>
-          <Text style={styles.cardTitle}>🎉 Evento da semana: {weeklyEvent.titulo}</Text>
-          <Text style={styles.body}>{weeklyEvent.descricao}</Text>
-          <Text style={styles.bonus}>
-            Bônus ativo: +{weeklyEvent.bonusPct}% de XP nas missões e corridas dessa categoria,
-            a semana toda.
+        <View style={[styles.strip, styles.stripEvent]}>
+          <Text style={styles.stripLine}>
+            🎉 {weeklyEvent.titulo} · <Text style={styles.bonus}>+{weeklyEvent.bonusPct}% XP</Text>
           </Text>
         </View>
       ) : null}
 
       {season ? (
-        <View style={[styles.card, styles.cardSeason]}>
-          <Text style={styles.cardTitle}>🏆 {season.titulo}</Text>
-          <Text style={styles.body}>
+        <View style={[styles.strip, styles.stripSeason]}>
+          <Text style={styles.stripLine}>
+            🏆 {season.titulo} ·{" "}
             {season.diasRestantes <= 0
-              ? "Último dia da temporada! Treine hoje para fechar o mês no topo."
-              : `Faltam ${season.diasRestantes} ${season.diasRestantes === 1 ? "dia" : "dias"} para a temporada acabar. Quem treina no mês disputa o selo dos melhores da região.`}
+              ? "último dia"
+              : `${season.diasRestantes} ${season.diasRestantes === 1 ? "dia" : "dias"}`}
+            {season.selo ? ` · 🎖️ ${season.selo}` : ""}
           </Text>
-          {season.selo ? <Text style={styles.bonus}>🎖️ Seu selo: {season.selo}</Text> : null}
           {season.canClaimSeal && season.onClaimSeal ? (
             <TouchableOpacity
               style={[styles.btn, styles.btnSeason]}
@@ -123,7 +118,7 @@ export function RetentionCards({
               accessibilityRole="button"
               accessibilityLabel="Coletar selo da temporada passada"
             >
-              <Text style={styles.btnText}>🎖️ Coletar selo da temporada passada</Text>
+              <Text style={styles.btnText}>🎖️ Coletar selo da temporada</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -133,17 +128,18 @@ export function RetentionCards({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12 },
-  card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
-  cardStreak: { backgroundColor: "rgba(80,20,20,0.55)", borderColor: "rgba(248,113,113,0.6)" },
-  cardEvent: { backgroundColor: "rgba(76,29,149,0.45)", borderColor: "rgba(192,132,252,0.6)" },
-  cardSeason: { backgroundColor: "rgba(120,83,9,0.42)", borderColor: "rgba(251,191,36,0.6)" },
-  cardTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", lineHeight: 21 },
-  body: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 },
-  bonus: { color: "#FDE68A", fontSize: 14, fontWeight: "800", lineHeight: 19 },
+  wrap: { gap: 10 },
+  strip: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12, gap: 8, minHeight: 56, justifyContent: "center" },
+  stripStreak: { backgroundColor: "rgba(80,20,20,0.55)", borderColor: "rgba(248,113,113,0.6)" },
+  stripEvent: { backgroundColor: "rgba(76,29,149,0.40)", borderColor: "rgba(192,132,252,0.55)" },
+  stripSeason: { backgroundColor: "rgba(120,83,9,0.38)", borderColor: "rgba(251,191,36,0.55)" },
+  stripTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", lineHeight: 23 },
+  stripLine: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", lineHeight: 21 },
+  body: { color: "#E2E8F0", fontSize: 15, lineHeight: 20 },
+  bonus: { color: "#FDE68A", fontWeight: "900" },
   btn: {
-    borderRadius: 12,
-    minHeight: 52,
+    borderRadius: 14,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
@@ -151,15 +147,15 @@ const styles = StyleSheet.create({
   },
   btnStreak: { backgroundColor: "#0284C7" },
   btnSeason: { backgroundColor: "#B45309" },
-  btnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "900", textAlign: "center" },
+  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", textAlign: "center" },
   btnGhost: {
-    borderRadius: 12,
-    minHeight: 48,
+    borderRadius: 14,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: "rgba(226,232,240,0.4)",
   },
-  btnGhostText: { color: "#E2E8F0", fontSize: 14, fontWeight: "800" },
+  btnGhostText: { color: "#E2E8F0", fontSize: 15, fontWeight: "800" },
 });

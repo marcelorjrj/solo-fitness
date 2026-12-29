@@ -72,6 +72,7 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
   const [distanceInput, setDistanceInput] = useState("0.10");
   const [savingRun, setSavingRun] = useState(false);
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const elapsedRef = useRef(0);
   const segmentStartedAtRef = useRef<number | null>(null);
   const startedAtRef = useRef<number | null>(null);
@@ -302,35 +303,63 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <View><Text style={styles.kicker}>ATIVIDADE</Text><Text style={styles.title}>Corrida</Text></View>
+        <Text style={styles.title}>🏃 Corrida</Text>
         <Text style={styles.totalBadge}>{totalRunKm.toFixed(2)} km no total</Text>
       </View>
-      <Text style={styles.description}>Acompanhe distância, duração e ritmo. A localização é solicitada apenas durante uma corrida ativa.</Text>
 
       {status !== "summary" && (
         <View style={styles.liveCard}>
-          <View style={styles.liveTop}><Text style={styles.liveLabel}>{status === "running" ? "● CORRIDA EM ANDAMENTO" : status === "paused" ? "Ⅱ PAUSADA" : status === "saving" ? "SALVANDO ATIVIDADE" : "PRONTO PARA CORRER"}</Text>
-            <Text style={styles.sourceLabel}>{source === "gps" && gpsAvailable ? "GPS" : "MANUAL / SIMULADO"}</Text></View>
+          <View style={styles.liveTop}>
+            <Text style={styles.liveLabel}>
+              {status === "running" ? "● CORRENDO" : status === "paused" ? "Ⅱ PAUSADA" : status === "saving" ? "SALVANDO…" : "PRONTO?"}
+            </Text>
+            <Text style={styles.sourceLabel}>{source === "gps" && gpsAvailable ? "📍 GPS" : "MANUAL"}</Text>
+          </View>
           <Text style={styles.distance}>{distanceKm.toFixed(2)} <Text style={styles.unit}>km</Text></Text>
           <View style={styles.metrics}>
             <Metric label="TEMPO" value={formatClock(elapsedSeconds)} />
-            <Metric label="RITMO MÉDIO" value={`${pace} /km`} />
+            <Metric label="RITMO" value={`${pace} /km`} />
             <Metric label="VELOCIDADE" value={`${speed.toFixed(1)} km/h`} />
           </View>
           {status === "running" || status === "paused" ? (
-            <View style={styles.controls}>
-              {status === "running" ? <ActionButton label="Pausar" onPress={pause} kind="secondary" /> : <ActionButton label="Retomar" onPress={resume} kind="secondary" />}
-              <ActionButton label={savingRun ? "Salvando..." : "Finalizar"} onPress={finish} kind="primary" disabled={savingRun || saving} />
-              <ActionButton label="Descartar" onPress={clearSession} kind="danger" />
-            </View>
-          ) : status === "saving" ? <Text style={styles.muted}>{saving ? "Sincronizando no Firestore..." : "Finalizando..."}</Text> : <ActionButton label="Iniciar corrida" onPress={begin} kind="primary" />}
+            <>
+              <ActionButton
+                label={savingRun ? "Salvando…" : "🏁 FINALIZAR"}
+                onPress={finish}
+                kind="primary"
+                giant
+                disabled={savingRun || saving}
+              />
+              <View style={styles.controls}>
+                {status === "running"
+                  ? <ActionButton label="⏸ Pausar" onPress={pause} kind="secondary" />
+                  : <ActionButton label="▶ Retomar" onPress={resume} kind="secondary" />}
+                <ActionButton label="Descartar" onPress={clearSession} kind="danger" />
+              </View>
+              <Text style={styles.muted}>Descartar apaga esta corrida sem salvar XP.</Text>
+            </>
+          ) : status === "saving" ? (
+            <Text style={styles.muted}>{saving ? "Sincronizando…" : "Finalizando…"}</Text>
+          ) : (
+            <>
+              <ActionButton label="▶ COMEÇAR CORRIDA" onPress={begin} kind="primary" giant />
+              <Text style={styles.muted}>A localização é usada só durante a corrida, para medir a distância.</Text>
+            </>
+          )}
           {(status === "running" || status === "paused") && !(source === "gps" && gpsAvailable) && (
             <View style={styles.manualBox}>
-              <Text style={styles.manualLabel}>Modo manual/simulado • explícito para testes ou GPS indisponível</Text>
+              <Text style={styles.manualLabel}>Sem GPS: informe a distância (km)</Text>
               <View style={styles.manualRow}>
-                <TextInput value={distanceInput} onChangeText={setDistanceInput} keyboardType="decimal-pad" style={styles.distanceInput} accessibilityLabel="Distância manual em quilômetros" />
-                <Text style={styles.inputUnit}>km</Text>
-                <TouchableOpacity style={styles.addButton} onPress={addManualDistance}><Text style={styles.addButtonText}>Adicionar</Text></TouchableOpacity>
+                <TextInput
+                  value={distanceInput}
+                  onChangeText={setDistanceInput}
+                  keyboardType="decimal-pad"
+                  style={styles.distanceInput}
+                  accessibilityLabel="Distância manual em quilômetros"
+                />
+                <TouchableOpacity style={styles.addButton} onPress={addManualDistance}>
+                  <Text style={styles.addButtonText}>＋ Adicionar</Text>
+                </TouchableOpacity>
               </View>
             </View>
           )}
@@ -338,44 +367,144 @@ export function RunningPanel({ history, totalRunKm, saving, onComplete }: Runnin
       )}
 
       {notice && <Text style={styles.notice}>{notice}</Text>}
-      {invalidReason && <View style={styles.invalidBox}><Text style={styles.invalidTitle}>Corrida não validada</Text><Text style={styles.invalidText}>{invalidReason}</Text></View>}
+      {invalidReason && (
+        <View style={styles.invalidBox}>
+          <Text style={styles.invalidTitle}>Corrida não validada</Text>
+          <Text style={styles.invalidText}>{invalidReason}</Text>
+        </View>
+      )}
       {status === "summary" && summary && (
         <View style={styles.summaryCard}>
-          <Text style={styles.summaryTitle}>RESUMO DA ATIVIDADE</Text>
+          <Text style={styles.summaryTitle}>🏁 RESUMO</Text>
           <Text style={styles.summaryDistance}>{summary.distanceKm.toFixed(2)} km</Text>
           <View style={styles.metrics}>
             <Metric label="TEMPO" value={formatClock(summary.durationSeconds)} />
-            <Metric label="PACE MÉDIO" value={`${formatPace(summary.distanceKm, summary.durationSeconds)} /km`} />
+            <Metric label="RITMO" value={`${formatPace(summary.distanceKm, summary.durationSeconds)} /km`} />
             <Metric label="VELOCIDADE" value={`${summary.averageSpeedKmh.toFixed(1)} km/h`} />
           </View>
-          <Text style={styles.summaryLine}>XP ganho: <Text style={styles.xp}>{summary.xpEarned} XP</Text></Text>
-          <Text style={styles.summaryLine}>Origem da distância: {summary.source === "gps" ? "GPS" : "manual/simulada"}</Text>
+          <Text style={styles.summaryLine}>XP ganho: <Text style={styles.xp}>+{summary.xpEarned} XP</Text></Text>
+          <Text style={styles.summaryLine}>Distância: {summary.source === "gps" ? "📍 GPS" : "manual"}</Text>
           <Text style={styles.summaryLine}>Missões: {summary.missionStatus}</Text>
-          <ActionButton label="Nova corrida" onPress={clearSession} kind="primary" />
+          <ActionButton label="▶ NOVA CORRIDA" onPress={clearSession} kind="primary" giant />
         </View>
       )}
-      {status === "summary" && !summary && <ActionButton label="Fechar resumo" onPress={clearSession} kind="secondary" />}
+      {status === "summary" && !summary && (
+        <ActionButton label="Fechar resumo" onPress={clearSession} kind="secondary" giant />
+      )}
 
       <View style={styles.historyCard}>
-        <Text style={styles.historyTitle}>HISTÓRICO RECENTE • {history.length}</Text>
-        {history.length === 0 ? <Text style={styles.muted}>Nenhuma corrida ainda. Toque em "Iniciar" acima, corra de verdade e sua primeira corrida aparece aqui! 🏃</Text> : history.slice(0, 5).map((run) => (
-          <View key={run.id} style={styles.historyRow}>
-            <View><Text style={styles.historyDistance}>{run.distanceKm.toFixed(2)} km</Text><Text style={styles.historyMeta}>{new Date(run.completedAt).toLocaleDateString()} • {formatClock(run.durationSeconds)} • {run.source === "gps" ? "GPS" : "manual"}</Text></View>
-            <Text style={styles.historyPace}>{formatPace(run.distanceKm, run.durationSeconds)} /km</Text>
-          </View>
-        ))}
+        <TouchableOpacity
+          style={styles.historyHead}
+          onPress={() => setHistoryOpen((value) => !value)}
+          accessibilityRole="button"
+          accessibilityLabel={`Histórico, ${history.length} corridas. Toque para ${historyOpen ? "fechar" : "abrir"}`}
+        >
+          <Text style={styles.historyTitle}>🕘 Histórico ({history.length})</Text>
+          <Text style={styles.chevron}>{historyOpen ? "▲" : "▼"}</Text>
+        </TouchableOpacity>
+        {historyOpen &&
+          (history.length === 0 ? (
+            <Text style={styles.muted}>Nenhuma corrida ainda. Toque em COMEÇAR CORRIDA acima! 🏃</Text>
+          ) : (
+            history.slice(0, 5).map((run) => (
+              <View key={run.id} style={styles.historyRow}>
+                <View>
+                  <Text style={styles.historyDistance}>{run.distanceKm.toFixed(2)} km</Text>
+                  <Text style={styles.historyMeta}>
+                    {new Date(run.completedAt).toLocaleDateString()} • {formatClock(run.durationSeconds)} • {run.source === "gps" ? "GPS" : "manual"}
+                  </Text>
+                </View>
+                <Text style={styles.historyPace}>{formatPace(run.distanceKm, run.durationSeconds)} /km</Text>
+              </View>
+            ))
+          ))}
       </View>
     </View>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
+  return (
+    <View style={styles.metric}>
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={styles.metricValue}>{value}</Text>
+    </View>
+  );
 }
-function ActionButton({ label, onPress, kind, disabled = false }: { label: string; onPress: () => void; kind: "primary" | "secondary" | "danger"; disabled?: boolean }) {
-  return <TouchableOpacity accessibilityRole="button" style={[styles.button, styles[`button_${kind}`], disabled && styles.buttonDisabled]} onPress={onPress} disabled={disabled}><Text style={[styles.buttonText, kind === "primary" && styles.primaryButtonText]}>{label}</Text></TouchableOpacity>;
+function ActionButton({
+  label,
+  onPress,
+  kind,
+  giant = false,
+  disabled = false,
+}: {
+  label: string;
+  onPress: () => void;
+  kind: "primary" | "secondary" | "danger";
+  giant?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      style={[styles.button, styles[`button_${kind}`], giant && styles.buttonGiant, disabled && styles.buttonDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+    >
+      <Text style={[styles.buttonText, giant && styles.giantButtonText, kind === "primary" && styles.primaryButtonText]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: 12, paddingVertical: 8 }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "800", letterSpacing: 1.4 }, title: { color: "#F8FAFC", fontSize: 24, fontWeight: "900" }, totalBadge: { color: "#A5F3FC", backgroundColor: "#0E2937", padding: 8, borderRadius: 8, fontSize: 12, fontWeight: "800" }, description: { color: "#94A3B8", lineHeight: 19, fontSize: 13 }, liveCard: { backgroundColor: "#0B1725", borderColor: "#164E63", borderWidth: 1, borderRadius: 14, padding: 16, gap: 13 }, liveTop: { flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }, liveLabel: { color: "#67E8F9", fontSize: 11, fontWeight: "900", letterSpacing: 0.6 }, sourceLabel: { color: "#A7F3D0", fontSize: 9, fontWeight: "800" }, distance: { color: "#FFFFFF", fontSize: 52, fontWeight: "900", textAlign: "center", fontVariant: ["tabular-nums"] }, unit: { color: "#67E8F9", fontSize: 21 }, metrics: { flexDirection: "row", justifyContent: "space-between", gap: 4, paddingVertical: 8, borderTopColor: "#1E293B", borderTopWidth: 1 }, metric: { flex: 1, alignItems: "center", gap: 5 }, metricLabel: { color: "#94A3B8", fontSize: 9, fontWeight: "800", textAlign: "center" }, metricValue: { color: "#F8FAFC", fontSize: 15, fontWeight: "800", textAlign: "center" }, controls: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, button: { minHeight: 48, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 11, alignItems: "center", justifyContent: "center", flexGrow: 1 }, button_primary: { backgroundColor: "#22D3EE" }, button_secondary: { borderWidth: 1, borderColor: "#38BDF8", backgroundColor: "#10263A" }, button_danger: { borderWidth: 1, borderColor: "#7F1D1D", backgroundColor: "#2A151D" }, buttonDisabled: { opacity: 0.5 }, buttonText: { color: "#E2E8F0", fontWeight: "900", fontSize: 12 }, primaryButtonText: { color: "#04202B" }, manualBox: { borderTopWidth: 1, borderTopColor: "#1E293B", paddingTop: 10, gap: 7 }, manualLabel: { color: "#FBBF24", fontSize: 11, fontWeight: "700" }, manualRow: { flexDirection: "row", alignItems: "center", gap: 8 }, distanceInput: { minWidth: 82, color: "white", backgroundColor: "#111827", borderColor: "#475569", borderWidth: 1, borderRadius: 7, padding: 9, textAlign: "center" }, inputUnit: { color: "#CBD5E1" }, addButton: { backgroundColor: "#334155", padding: 10, borderRadius: 7, minHeight: 48, justifyContent: "center" }, addButtonText: { color: "white", fontWeight: "800", fontSize: 12 }, notice: { color: "#BAE6FD", backgroundColor: "#0C2535", padding: 10, borderRadius: 8, fontSize: 12, lineHeight: 17 }, invalidBox: { padding: 12, backgroundColor: "#35151B", borderColor: "#F87171", borderWidth: 1, borderRadius: 9, gap: 4 }, invalidTitle: { color: "#FCA5A5", fontWeight: "900" }, invalidText: { color: "#FECACA", fontSize: 12, lineHeight: 17 }, summaryCard: { backgroundColor: "#10251F", borderColor: "#34D399", borderWidth: 1, borderRadius: 12, padding: 14, gap: 10 }, summaryTitle: { color: "#A7F3D0", fontWeight: "900", letterSpacing: 1 }, summaryDistance: { color: "white", fontSize: 36, fontWeight: "900" }, summaryLine: { color: "#CBD5E1", fontSize: 13 }, xp: { color: "#FBBF24", fontWeight: "900" }, historyCard: { backgroundColor: "#0B1220", borderColor: "#263447", borderWidth: 1, borderRadius: 11, padding: 13, gap: 10 }, historyTitle: { color: "#CBD5E1", fontSize: 12, fontWeight: "900", letterSpacing: 0.7 }, historyRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: "#1E293B", paddingTop: 9, gap: 8 }, historyDistance: { color: "#F8FAFC", fontSize: 14, fontWeight: "800" }, historyMeta: { color: "#94A3B8", fontSize: 10, marginTop: 3 }, historyPace: { color: "#67E8F9", fontWeight: "800", fontSize: 12 }, muted: { color: "#94A3B8", fontSize: 12, lineHeight: 17 },
+  container: { gap: 12, paddingVertical: 8 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  title: { color: "#F8FAFC", fontSize: 28, fontWeight: "900" },
+  totalBadge: { color: "#A5F3FC", backgroundColor: "#0E2937", paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, fontSize: 15, fontWeight: "900", overflow: "hidden" },
+  liveCard: { backgroundColor: "#0B1725", borderColor: "#164E63", borderWidth: 2, borderRadius: 20, padding: 16, gap: 14 },
+  liveTop: { flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" },
+  liveLabel: { color: "#67E8F9", fontSize: 16, fontWeight: "900", letterSpacing: 0.6 },
+  sourceLabel: { color: "#A7F3D0", fontSize: 14, fontWeight: "900" },
+  distance: { color: "#FFFFFF", fontSize: 60, fontWeight: "900", textAlign: "center", fontVariant: ["tabular-nums"] },
+  unit: { color: "#67E8F9", fontSize: 24 },
+  metrics: { flexDirection: "row", justifyContent: "space-between", gap: 4, paddingVertical: 10, borderTopColor: "#1E293B", borderTopWidth: 1 },
+  metric: { flex: 1, alignItems: "center", gap: 5 },
+  metricLabel: { color: "#94A3B8", fontSize: 12, fontWeight: "900", textAlign: "center" },
+  metricValue: { color: "#F8FAFC", fontSize: 18, fontWeight: "900", textAlign: "center" },
+  controls: { flexDirection: "row", gap: 10 },
+  button: { flex: 1, minHeight: 60, borderRadius: 16, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  buttonGiant: { flexGrow: 0, minHeight: 80, borderRadius: 20 },
+  button_primary: { backgroundColor: "#22D3EE" },
+  button_secondary: { borderWidth: 2, borderColor: "#38BDF8", backgroundColor: "#10263A" },
+  button_danger: { borderWidth: 2, borderColor: "#7F1D1D", backgroundColor: "#2A151D" },
+  buttonDisabled: { opacity: 0.5 },
+  buttonText: { color: "#E2E8F0", fontWeight: "900", fontSize: 17, textAlign: "center" },
+  giantButtonText: { fontSize: 23 },
+  primaryButtonText: { color: "#04202B" },
+  manualBox: { borderTopWidth: 1, borderTopColor: "#1E293B", paddingTop: 12, gap: 8 },
+  manualLabel: { color: "#FBBF24", fontSize: 15, fontWeight: "800" },
+  manualRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  distanceInput: { minWidth: 96, minHeight: 60, color: "white", backgroundColor: "#111827", borderColor: "#475569", borderWidth: 2, borderRadius: 14, paddingHorizontal: 12, fontSize: 18, fontWeight: "800", textAlign: "center" },
+  addButton: { flex: 1, minHeight: 60, backgroundColor: "#334155", borderRadius: 14, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
+  addButtonText: { color: "white", fontWeight: "900", fontSize: 17 },
+  notice: { color: "#BAE6FD", backgroundColor: "#0C2535", padding: 12, borderRadius: 14, fontSize: 15, fontWeight: "700", lineHeight: 20 },
+  invalidBox: { padding: 14, backgroundColor: "#35151B", borderColor: "#F87171", borderWidth: 2, borderRadius: 16, gap: 4 },
+  invalidTitle: { color: "#FCA5A5", fontSize: 18, fontWeight: "900" },
+  invalidText: { color: "#FECACA", fontSize: 15, lineHeight: 20 },
+  summaryCard: { backgroundColor: "#10251F", borderColor: "#34D399", borderWidth: 2, borderRadius: 20, padding: 16, gap: 12 },
+  summaryTitle: { color: "#A7F3D0", fontSize: 18, fontWeight: "900", letterSpacing: 1 },
+  summaryDistance: { color: "white", fontSize: 44, fontWeight: "900" },
+  summaryLine: { color: "#E2E8F0", fontSize: 16, fontWeight: "700" },
+  xp: { color: "#FBBF24", fontWeight: "900" },
+  historyCard: { backgroundColor: "#0B1220", borderColor: "#263447", borderWidth: 2, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6, gap: 10 },
+  historyHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 60 },
+  historyTitle: { color: "#E2E8F0", fontSize: 18, fontWeight: "900" },
+  chevron: { color: "#67E8F9", fontSize: 16, fontWeight: "900" },
+  historyRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: "#1E293B", paddingVertical: 12, gap: 8 },
+  historyDistance: { color: "#F8FAFC", fontSize: 18, fontWeight: "900" },
+  historyMeta: { color: "#94A3B8", fontSize: 13, marginTop: 3 },
+  historyPace: { color: "#67E8F9", fontWeight: "900", fontSize: 16 },
+  muted: { color: "#CBD5E1", fontSize: 14, fontWeight: "700", lineHeight: 19, textAlign: "center" },
 });

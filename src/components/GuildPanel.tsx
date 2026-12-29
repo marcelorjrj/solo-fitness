@@ -74,6 +74,13 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [joinRequests, setJoinRequests] = useState<Array<{ guild: GuildDoc; member: GuildMember }>>([]);
   const [allMembers, setAllMembers] = useState<GuildMember[]>([]);
+  const [showGuildList, setShowGuildList] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showVerify, setShowVerify] = useState(false);
+  const [showTreasury, setShowTreasury] = useState(false);
+  const [showRequests, setShowRequests] = useState(true);
+  const [showTournament, setShowTournament] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
 
   const myProfile: PublicProfile = useMemo(
     () =>
@@ -481,13 +488,19 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
   }, [activeMembership?.guildId, guilds.length]);
 
   const membershipOf = (guildId: string) => myMemberships.find((member) => member.guildId === guildId) ?? null;
+  const myGuild = activeMembership ? guilds.find((guild) => guild.guildId === activeMembership.guildId) ?? null : null;
+  const myGuildMembers = myGuild
+    ? allMembers.filter((member) => member.guildId === myGuild.guildId && member.status === "active")
+    : [];
+  const myGuildStaff =
+    !!myGuild &&
+    (master || myGuild.ownerUid === uid || activeMembership?.role === "owner" || activeMembership?.role === "professor");
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.kicker}>COMUNIDADE {master ? "• MASTER" : ""}</Text>
-          <Text style={styles.title}>Guildas (academias)</Text>
+          <Text style={styles.title}>🏰 Guilda{master ? " • MASTER" : ""}</Text>
         </View>
         <TouchableOpacity onPress={() => void refresh()} disabled={loading || updating} style={styles.refresh}>
           <Text style={styles.link}>{loading ? "Carregando…" : "Atualizar"}</Text>
@@ -495,48 +508,113 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
       </View>
 
       <View style={styles.currentCard}>
-        <Text style={styles.currentLabel}>SUA GUILDA</Text>
+        
         {loading ? (
           <View style={styles.loading}>
             <ActivityIndicator color="#22D3EE" />
             <Text style={styles.muted}>Carregando vínculo…</Text>
           </View>
-        ) : activeMembership ? (
+        ) : activeMembership && myGuild ? (
           <>
-            <Text style={styles.currentName}>
-              {guilds.find((guild) => guild.guildId === activeMembership.guildId)?.nome ?? activeMembership.guildId}
-            </Text>
-            <Text style={styles.meta}>Seu papel: {ROLE_LABEL[activeMembership.role]}</Text>
+            <View style={styles.guildHeader}>
+              {myGuild.photoURL ? <Image source={{ uri: myGuild.photoURL }} style={styles.guildPhoto} /> : <Text style={styles.shield}>🛡️</Text>}
+              <View style={styles.memberInfo}>
+                <Text style={styles.currentName}>{myGuild.nome}</Text>
+                <Text style={styles.meta}>
+                  🏆 #{regionalGuildRank.get(myGuild.guildId) ?? "-"} da cidade • 👥 {guildStats.get(myGuild.guildId)?.members ?? myGuildMembers.length} membros • {ROLE_LABEL[activeMembership.role]}
+                </Text>
+              </View>
+              {myGuildStaff && (
+                <TouchableOpacity
+                  style={styles.dotsButton}
+                  onPress={() => setManageGuildId(manageGuildId === myGuild.guildId ? null : myGuild.guildId)}
+                >
+                  <Text style={styles.dotsText}>•••</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <TouchableOpacity style={styles.membersRow} onPress={() => setShowMembers((v) => !v)}>
+              {myGuildMembers.slice(0, 6).map((member) =>
+                member.photoURL ? (
+                  <Image key={member.uid} source={{ uri: member.photoURL }} style={styles.face} />
+                ) : (
+                  <View key={member.uid} style={[styles.face, styles.faceFallback]}>
+                    <Text style={styles.faceLetter}>{member.displayName.slice(0, 1).toUpperCase()}</Text>
+                  </View>
+                )
+              )}
+              <Text style={styles.membersMore}>
+                {myGuildMembers.length > 6 ? `+${myGuildMembers.length - 6} ` : ""}{showMembers ? "▾" : "▸"}
+              </Text>
+            </TouchableOpacity>
+            {showMembers &&
+              myGuildMembers.map((member) => (
+                <Text key={member.uid} style={styles.memberLine}>
+                  {member.displayName} • {ROLE_LABEL[member.role]}
+                </Text>
+              ))}
+            <View style={styles.row}>
+              <TouchableOpacity style={styles.leaveButton} disabled={updating || saving} onPress={() => void handleLeave(myGuild)}>
+                <Text style={styles.leaveText}>Sair da guilda</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.manageButton} onPress={() => setShowGuildList((v) => !v)}>
+                <Text style={styles.manageText}>🏰 Outras guildas {showGuildList ? "▾" : "▸"}</Text>
+              </TouchableOpacity>
+            </View>
           </>
         ) : legacy ? (
-          <Text style={styles.muted}>
-            Vínculo antigo em {legacy.guildNome}. Peça entrada abaixo para regularizar seu papel na hierarquia nova.
-          </Text>
+          <>
+            <Text style={styles.muted}>Vínculo antigo em {legacy.guildNome}. Peça entrada para regularizar seu papel.</Text>
+            <TouchableOpacity style={styles.joinButton} onPress={() => setShowGuildList(true)}>
+              <Text style={styles.joinText}>Ver guildas e entrar</Text>
+            </TouchableOpacity>
+          </>
         ) : (
-          <Text style={styles.muted}>Sem guilda — peça entrada numa abaixo ou crie sua academia.</Text>
+          <>
+            <Text style={styles.muted}>Sem guilda ainda. Entre numa ou crie a sua:</Text>
+            <View style={styles.row}>
+              <TouchableOpacity style={styles.joinButton} onPress={() => setShowGuildList(true)}>
+                <Text style={styles.joinText}>🏰 Ver guildas</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.manageButton} onPress={() => setShowCreate(true)}>
+                <Text style={styles.manageText}>＋ Criar guilda</Text>
+              </TouchableOpacity>
+            </View>
+          </>
         )}
       </View>
 
       {weeklyChallenge.length > 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>🏆 DESAFIO SEMANAL DAS GUILDAS • {regiao.toUpperCase()}</Text>
-          <Text style={styles.muted}>XP somado dos membros nesta semana. Zera toda segunda-feira.</Text>
-          {weeklyChallenge.map((guild, index) => (
-            <View key={guild.guildId} style={styles.memberRow}>
-              <Text style={styles.body}>#{index + 1} {guild.nome}</Text>
-              <Text style={styles.meta}>{guildStats.get(guild.guildId)?.weeklyXp ?? 0} XP na semana</Text>
-            </View>
-          ))}
-          <Text style={styles.sectionTitle}>⚔️ TORNEIO GUILDA X GUILDA DESTA SEMANA</Text>
+          <Text style={styles.cardTitle}>🏆 Desafio da semana • {regiao}</Text>
+          <Text style={styles.muted}>XP da semana • zera segunda</Text>
+          {weeklyChallenge.map((guild, index) => {
+            const xp = guildStats.get(guild.guildId)?.weeklyXp ?? 0;
+            const leaderXp = Math.max(1, guildStats.get(weeklyChallenge[0].guildId)?.weeklyXp ?? 0);
+            const mine = guild.guildId === myGuild?.guildId;
+            return (
+              <View key={guild.guildId} style={styles.versusRow}>
+                <View style={styles.versusHead}>
+                  <Text style={[styles.body, mine && styles.versusMine]} numberOfLines={1}>
+                    {index === 0 ? "👑" : `#${index + 1}`} {guild.nome}{mine ? " (você)" : ""}
+                  </Text>
+                  <Text style={styles.versusXp}>{xp} XP</Text>
+                </View>
+                <View style={styles.versusBar}>
+                  <View style={[styles.versusFill, mine && styles.versusFillMine, { width: `${Math.max(4, Math.round((xp / leaderXp) * 100))}%` }]} />
+                </View>
+              </View>
+            );
+          })}
+          <TouchableOpacity style={styles.collapseHead} onPress={() => setShowTournament((v) => !v)}>
+            <Text style={styles.collapseTitle}>⚔️ Torneio guilda x guilda</Text>
+            <Text style={styles.collapseChevron}>{showTournament ? "▾" : "▸"}</Text>
+          </TouchableOpacity>
+          {showTournament && (<>
           {tournamentPairs.length === 0 ? (
-            <Text style={styles.muted}>
-              Ainda não há guildas verificadas na sua região para o torneio. Crie a sua abaixo!
-            </Text>
+<Text style={styles.muted}>Sem guildas verificadas na região. Crie a sua!</Text>
           ) : tournamentPairs.length === 1 && !tournamentPairs[0].b ? (
-            <Text style={styles.muted}>
-              Só {tournamentPairs[0].a.nome} está no torneio por enquanto. Convide outra academia
-              da região para o duelo começar!
-            </Text>
+<Text style={styles.muted}>Só {tournamentPairs[0].a.nome} por enquanto. Convide outra academia!</Text>
           ) : (
             tournamentPairs.map(({ a, b }, index) => {
               const xpA = guildStats.get(a.guildId)?.weeklyXp ?? 0;
@@ -549,7 +627,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                   <Text style={styles.body} numberOfLines={2}>
                     {winnerId === guild.guildId ? "👑 " : ""}{guild.nome}
                   </Text>
-                  <Text style={styles.meta}>{xp} XP na semana</Text>
+                  <Text style={styles.meta}>{xp} XP</Text>
                   {winnerId === guild.guildId && <Text style={styles.winnerLabel}>VENCENDO</Text>}
                 </View>
               );
@@ -566,13 +644,14 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                       </View>
                     )}
                   </View>
-                  {b && xpA === xpB && <Text style={styles.meta}>Empate por enquanto — quem treinar mais leva!</Text>}
+                  {b && xpA === xpB && <Text style={styles.meta}>Empate — quem treinar mais leva!</Text>}
                 </View>
               );
             })
           )}
+          </>)}
           <TouchableOpacity
-            style={styles.smallButton}
+            style={styles.shareBig}
             onPress={() => {
               const leader = weeklyChallenge[0];
               void shareMoment({
@@ -591,15 +670,92 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
               }).catch(() => undefined);
             }}
           >
-            <Text style={styles.smallButtonText}>📣 Compartilhar desafio</Text>
+            <Text style={styles.shareBigText}>📣 COMPARTILHAR DESAFIO</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {joinRequests.length > 0 && (
+      <View style={styles.tiles}>
+        <TouchableOpacity style={[styles.tile, showGuidance && styles.tileOn]} onPress={() => setShowGuidance((v) => !v)}>
+          <Text style={styles.tileIcon}>🎓</Text>
+          <Text style={styles.tileLabel}>Professor</Text>
+          <Text style={styles.tileSub}>séries {showGuidance ? "▾" : "▸"}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.tile, showTreasury && styles.tileOn]} onPress={() => setShowTreasury((v) => !v)}>
+          <Text style={styles.tileIcon}>🪙</Text>
+          <Text style={styles.tileLabel}>Tesouro</Text>
+          <Text style={styles.tileSub}>{myGuild ? treasuries[myGuild.guildId] ?? 0 : "—"} {showTreasury ? "▾" : "▸"}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.tile, joinRequests.length > 0 && styles.tileAlert]} onPress={() => setShowRequests((v) => !v)}>
+          <Text style={styles.tileIcon}>📥</Text>
+          <Text style={styles.tileLabel}>Pedidos</Text>
+          <Text style={styles.tileSub}>{joinRequests.length > 0 ? `${joinRequests.length} novo${joinRequests.length > 1 ? "s" : ""}` : "nenhum"}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {showTreasury && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>PEDIDOS PARA ENTRAR NA GUILDA • {joinRequests.length}</Text>
-          <Text style={styles.muted}>Dono da guilda e professores podem aprovar ou recusar.</Text>
+          <Text style={styles.cardTitle}>🪙 Tesouro{myGuild ? ` • ${myGuild.nome}` : ""}</Text>
+          {myGuild ? (
+            <>
+              <Text style={styles.treasuryValue}>{treasuries[myGuild.guildId] ?? 0} moedas</Text>
+              {(treasuries[myGuild.guildId] ?? 0) < 1000 && (
+                <Text style={styles.muted}>Faltam {1000 - (treasuries[myGuild.guildId] ?? 0)} pro estandarte 🏳️</Text>
+              )}
+              <View style={styles.row}>
+                {[100, 500].map((amount) => (
+                  <TouchableOpacity
+                    key={amount}
+                    style={styles.joinButton}
+                    disabled={updating || saving || moedas < amount}
+                    onPress={() =>
+                      void run(async () => {
+                        if (!onSpendCoins(amount, `Doação para ${myGuild.nome}`))
+                          throw new Error("Moedas insuficientes.");
+                        await donateToGuild(myGuild.guildId, uid, amount);
+                        setTreasuries((current) => ({
+                          ...current,
+                          [myGuild.guildId]: (current[myGuild.guildId] ?? 0) + amount,
+                        }));
+                      }, `🪙 Você doou ${amount} moedas para ${myGuild.nome}!`)
+                    }
+                  >
+                    <Text style={styles.joinText}>Doar {amount}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {moedas < 100 && <Text style={styles.muted}>Você tem {moedas} moedas. Treine para ganhar mais.</Text>}
+            </>
+          ) : (
+            <Text style={styles.muted}>Entre numa guilda para doar ao tesouro dela.</Text>
+          )}
+        </View>
+      )}
+
+
+      {guilds.find((guild) => guild.guildId === activeMembership?.guildId)?.kind === "comunidade" &&
+      !myMemberships.some(
+        (member) =>
+          member.status === "active" &&
+          (member.role === "owner" || member.role === "professor") &&
+          guilds.find((guild) => guild.guildId === member.guildId)?.kind === "academia"
+      ) &&
+      !master ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>👥 Grupo da comunidade</Text>
+          <Text style={styles.muted}>Desafio e social. Prescrever treino é só em academia verificada, com professor liberado.</Text>
+        </View>
+      ) : (
+        <>
+          {showGuidance && (
+            <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />
+          )}
+        </>
+      )}
+      {joinRequests.length > 0 && showRequests && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>📥 Pedidos para entrar • {joinRequests.length}</Text>
+          <Text style={styles.muted}>Dono e professores aprovam ou recusam.</Text>
           {joinRequests.map(({ guild, member }) => (
             <View key={`${guild.guildId}_${member.uid}`} style={styles.memberRow}>
               <View style={styles.memberInfo}>
@@ -627,10 +783,15 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
         </View>
       )}
 
-      {pendingGuilds.length > 0 && (
+      {master && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>AGUARDANDO VERIFICAÇÃO • {pendingGuilds.length}</Text>
-          <Text style={styles.muted}>Confirme se é uma academia de verdade antes de liberar.</Text>
+          <TouchableOpacity style={styles.collapseHead} onPress={() => setShowVerify((v) => !v)}>
+            <Text style={styles.collapseTitle}>✅ Verificação master • {pendingGuilds.length} aguardando</Text>
+            <Text style={styles.collapseChevron}>{showVerify ? "▾" : "▸"}</Text>
+          </TouchableOpacity>
+          {showVerify && (<>
+          <Text style={styles.muted}>Confira CNPJ e foto (privados, só você vê) antes de liberar.</Text>
+          {pendingGuilds.length === 0 && <Text style={styles.muted}>Nenhuma academia aguardando. 🎉</Text>}
           {pendingGuilds.map((guild) => (
             <View key={guild.guildId} style={styles.memberRow}>
               <View style={styles.memberInfo}>
@@ -657,23 +818,27 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
               </View>
             </View>
           ))}
+          </>)}
         </View>
       )}
 
+      <TouchableOpacity style={styles.collapseCard} onPress={() => setShowGuildList((v) => !v)}>
+        <Text style={styles.collapseTitle}>🏰 Guildas • {visibleGuilds.length}</Text>
+        <Text style={styles.collapseChevron}>{showGuildList ? "▾" : "▸"}</Text>
+      </TouchableOpacity>
+      {showGuildList && (
+        <>
       <View style={styles.listHeader}>
-        <Text style={styles.sectionTitle}>{showAll ? "TODAS AS ACADEMIAS" : `ACADEMIAS • ${regiao}`}</Text>
-        <TouchableOpacity onPress={() => setShowAll((value) => !value)}>
+        <Text style={styles.sectionTitle}>{showAll ? "TODAS AS REGIÕES" : `📍 ${regiao}`}</Text>
+        <TouchableOpacity style={styles.regionToggle} onPress={() => setShowAll((value) => !value)}>
           <Text style={styles.link}>{showAll ? "Minha região" : "Todas as regiões"}</Text>
         </TouchableOpacity>
       </View>
 
       {!loading && visibleGuilds.length === 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>NENHUMA GUILDA POR AQUI AINDA</Text>
-          <Text style={styles.muted}>
-            Não achamos academia ou grupo na sua região. Veja as guildas de todas as regiões ou
-            crie a sua no formulário abaixo — leva um minutinho.
-          </Text>
+          <Text style={styles.cardTitle}>Nenhuma guilda por aqui</Text>
+<Text style={styles.muted}>Veja todas as regiões ou crie a sua abaixo.</Text>
           <TouchableOpacity style={styles.joinButton} onPress={() => setShowAll(true)}>
             <Text style={styles.joinText}>Ver guildas de todas as regiões</Text>
           </TouchableOpacity>
@@ -693,8 +858,8 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                 {guild.verificationStatus === "pending"
                   ? "AGUARDANDO VERIFICAÇÃO"
                   : guild.kind === "comunidade"
-                    ? "👥 Guilda da comunidade"
-                    : "🏢 Academia verificada"}
+                    ? "👥 Comunidade"
+                    : "🏢 Academia ✅"}
               </Text>
             </View>
             <Text style={styles.meta}>
@@ -703,7 +868,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
             </Text>
             {guild.verificationStatus === "verified" && (
               <Text style={styles.meta}>
-                🏆 Rank regional #{regionalGuildRank.get(guild.guildId) ?? "-"} • {guildStats.get(guild.guildId)?.totalXp ?? 0} XP dos membros • {guildStats.get(guild.guildId)?.members ?? 0} membros
+                🏆 #{regionalGuildRank.get(guild.guildId) ?? "-"} • {guildStats.get(guild.guildId)?.totalXp ?? 0} XP • 👥 {guildStats.get(guild.guildId)?.members ?? 0}
               </Text>
             )}
             {!!guild.descricao && <Text style={styles.description}>{guild.descricao}</Text>}
@@ -713,7 +878,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
               return (
                 <View style={{ gap: 6 }}>
                   <Text style={[styles.meta, banner ? { color: banner.color, fontWeight: "800" } : null]}>
-                    {banner ? `${banner.label} • ` : ""}🪙 Tesouro da guilda: {treasury} moedas
+                    {banner ? `${banner.label} • ` : ""}🪙 Tesouro: {treasury}
                     {treasury < 1000 ? ` (faltam ${1000 - treasury} pro estandarte)` : ""}
                   </Text>
                   {mine?.status === "active" && (
@@ -746,7 +911,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
             <View style={styles.row}>
               {!mine && guild.verificationStatus === "verified" && (
                 <TouchableOpacity style={styles.joinButton} disabled={updating || saving} onPress={() => void handleRequestJoin(guild)}>
-                  <Text style={styles.joinText}>{master ? "Entrar (master)" : "Solicitar entrada"}</Text>
+                  <Text style={styles.joinText}>{master ? "Entrar (master)" : "Pedir entrada"}</Text>
                 </TouchableOpacity>
               )}
               {mine?.status === "pending" && (
@@ -779,7 +944,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                       )
                     }
                   >
-                    <Text style={styles.manageText}>Sou professor — pedir liberação</Text>
+                    <Text style={styles.manageText}>🎓 Sou professor</Text>
                   </TouchableOpacity>
                 )
               )}
@@ -788,16 +953,22 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                   style={styles.manageButton}
                   onPress={() => setManageGuildId(manageGuildId === guild.guildId ? null : guild.guildId)}
                 >
-                  <Text style={styles.manageText}>{manageGuildId === guild.guildId ? "Fechar gestão" : "Gerenciar"}</Text>
+                  <Text style={styles.manageText}>{manageGuildId === guild.guildId ? "▲ Fechar" : "••• Gerenciar"}</Text>
                 </TouchableOpacity>
               )}
             </View>
           </View>
         );
       })}
+        </>
+      )}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>CRIAR MINHA GUILDA</Text>
+        <TouchableOpacity style={styles.collapseHead} onPress={() => setShowCreate((v) => !v)}>
+          <Text style={styles.collapseTitle}>＋ Criar guilda</Text>
+          <Text style={styles.collapseChevron}>{showCreate ? "▾" : "▸"}</Text>
+        </TouchableOpacity>
+        {showCreate && (<>
         <View style={styles.row}>
           <TouchableOpacity
             style={[styles.kindChoice, newGuildKind === "academia" && styles.kindChoiceActive]}
@@ -859,11 +1030,17 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                 : "Criar e pedir verificação"}
           </Text>
         </TouchableOpacity>
+        </>)}
       </View>
 
       {manageGuild && canStaff && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>GESTÃO • {manageGuild.nome.toUpperCase()}</Text>
+          <View style={styles.listHeader}>
+          <Text style={styles.cardTitle}>••• {manageGuild.nome}</Text>
+          <TouchableOpacity style={styles.regionToggle} onPress={() => setManageGuildId(null)}>
+            <Text style={styles.link}>Fechar</Text>
+          </TouchableOpacity>
+        </View>
           {canManage && (
             <>
               <TextInput style={styles.input} placeholder="Nome da academia" placeholderTextColor="#64748B" value={editName} onChangeText={setEditName} />
@@ -885,7 +1062,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
                 <Text style={styles.joinText}>Salvar dados da academia</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>QR CODE DA ACADEMIA</Text>
-              <Text style={styles.muted}>Imprima e cole na academia: o aluno escaneia, entra no app e já pede entrada nesta guilda.</Text>
+              <Text style={styles.muted}>Cole na academia: o aluno escaneia e pede entrada.</Text>
               <Image
                 source={{
                   uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(
@@ -898,10 +1075,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           )}
 
           <Text style={styles.sectionTitle}>CARTAZ DA GUILDA</Text>
-          <Text style={styles.muted}>
-            Gera um cartaz com o nome da guilda e o QR de entrada, pronto para imprimir e colar
-            na academia.
-          </Text>
+
           <TouchableOpacity
             style={styles.joinButton}
             onPress={() => void shareGuildPoster(manageGuild)}
@@ -945,10 +1119,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           <Text style={styles.sectionTitle}>MEMBROS • {members.filter((m) => m.status === "active").length}</Text>
           {members.filter((m) => m.status === "active").length === 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={styles.muted}>
-                Nenhum membro ativo ainda. Compartilhe o cartaz com QR na academia ou adicione
-                alunos na lista abaixo para a guilda começar a pontuar.
-              </Text>
+<Text style={styles.muted}>Sem membros ainda. Compartilhe o cartaz ou adicione alunos abaixo.</Text>
               <TouchableOpacity
                 style={styles.smallButton}
                 onPress={() => void shareGuildPoster(manageGuild)}
@@ -1039,7 +1210,7 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
           {canManage && (
             <>
               <Text style={styles.sectionTitle}>EXCLUIR GUILDA</Text>
-              <Text style={styles.muted}>Use se a academia foi criada por engano. Apaga a guilda e os vínculos dos membros.</Text>
+              <Text style={styles.muted}>Apaga a guilda e os vínculos dos membros. Não tem volta.</Text>
               {confirmDeleteId === manageGuild.guildId ? (
                 <View style={styles.row}>
                   <TouchableOpacity style={styles.dangerButton} disabled={updating} onPress={() => void handleDeleteGuild(manageGuild)}>
@@ -1081,38 +1252,6 @@ export function GuildPanel({ uid, moedas, onSpendCoins, regiao, saving, onSyncPr
 
       {notice && <Text style={styles.notice}>{notice}</Text>}
       {error && <Text style={styles.errorText}>{error}</Text>}
-
-      {guilds.find((guild) => guild.guildId === activeMembership?.guildId)?.kind === "comunidade" &&
-      !myMemberships.some(
-        (member) =>
-          member.status === "active" &&
-          (member.role === "owner" || member.role === "professor") &&
-          guilds.find((guild) => guild.guildId === member.guildId)?.kind === "academia"
-      ) &&
-      !master ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>👥 GUILDA DA COMUNIDADE</Text>
-          <Text style={styles.muted}>
-            Grupo sem CNPJ é para desafio, ranking e social. Prescrever treino é só em academia
-            verificada, com professor liberado.
-          </Text>
-        </View>
-      ) : (
-        <>
-          <View style={styles.guidanceHeader}>
-            <View>
-              <Text style={styles.title}>Professor e séries</Text>
-              <Text style={styles.muted}>Séries prescritas, avaliações e recompensas.</Text>
-            </View>
-            <TouchableOpacity style={styles.guidanceToggle} onPress={() => setShowGuidance((value) => !value)}>
-              <Text style={styles.guidanceToggleText}>{showGuidance ? "Ocultar" : "Abrir"}</Text>
-            </TouchableOpacity>
-          </View>
-          {showGuidance && (
-            <CoachPanel uid={uid} displayName={displayName} onSyncPrescriptions={onSyncPrescriptions} onViewInventory={onViewInventory} />
-          )}
-        </>
-      )}
     </View>
   );
 }
@@ -1121,54 +1260,85 @@ const styles = StyleSheet.create({
   container: { gap: 12, paddingVertical: 8 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "900", letterSpacing: 1.4 },
-  title: { color: "#F8FAFC", fontSize: 20, fontWeight: "900" },
+  title: { color: "#F8FAFC", fontSize: 26, fontWeight: "900" },
   subtitle: { color: "#94A3B8", fontSize: 13, lineHeight: 19 },
   currentCard: { gap: 7, padding: 14, borderRadius: 8, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.3)" },
   currentLabel: { color: "#22D3EE", fontWeight: "900", fontSize: 11 },
-  currentName: { color: "#F8FAFC", fontWeight: "900", fontSize: 17 },
-  meta: { color: "#94A3B8", fontSize: 12 },
-  muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 },
-  body: { color: "#E2E8F0", fontSize: 14 },
+  currentName: { color: "#F8FAFC", fontWeight: "900", fontSize: 24 },
+  meta: { color: "#A8B8CC", fontSize: 14 },
+  muted: { color: "#A8B8CC", fontSize: 14, lineHeight: 19 },
+  body: { color: "#E2E8F0", fontSize: 17, fontWeight: "700", flexShrink: 1 },
   loading: { flexDirection: "row", gap: 8, alignItems: "center" },
   listHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 },
-  sectionTitle: { color: "#E2E8F0", fontWeight: "900", fontSize: 12 },
-  link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 },
+  sectionTitle: { color: "#E2E8F0", fontWeight: "900", fontSize: 16 },
+  link: { color: "#38BDF8", fontWeight: "900", fontSize: 15 },
   guildCard: { gap: 7, padding: 13, borderRadius: 8, borderWidth: 1, borderColor: "#26364A", backgroundColor: "#0B1728" },
   guildCurrent: { borderColor: "#22D3EE" },
   guildHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  guildPhoto: { width: 40, height: 40, borderRadius: 20 },
-  guildName: { color: "#F8FAFC", fontWeight: "900", flexShrink: 1, flex: 1 },
+  guildPhoto: { width: 64, height: 64, borderRadius: 18 },
+  guildName: { color: "#F8FAFC", fontWeight: "900", fontSize: 19, flexShrink: 1, flex: 1 },
   badge: { color: "#67E8F9", fontSize: 10, fontWeight: "800" },
   description: { color: "#CBD5E1", fontSize: 12, lineHeight: 18 },
   row: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
-  joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center", justifyContent: "center", minHeight: 48 },
-  joinText: { color: "#06101B", fontWeight: "900", fontSize: 12 },
-  leaveButton: { borderWidth: 1, borderColor: "#64748B", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 48 },
-  leaveText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
-  manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 48 },
-  manageText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
+  joinButton: { backgroundColor: "#22D3EE", padding: 10, borderRadius: 6, alignItems: "center", justifyContent: "center", minHeight: 56 },
+  joinText: { color: "#06101B", fontWeight: "900", fontSize: 16 },
+  leaveButton: { borderWidth: 1, borderColor: "#64748B", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 56 },
+  leaveText: { color: "#E2E8F0", fontWeight: "900", fontSize: 15 },
+  manageButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 9, borderRadius: 6, justifyContent: "center", minHeight: 56 },
+  manageText: { color: "#67E8F9", fontWeight: "900", fontSize: 15 },
   disabled: { opacity: 0.5 },
   card: { gap: 10, padding: 14, backgroundColor: "rgba(46,16,80,0.55)", borderWidth: 1, borderColor: "rgba(192,132,252,0.45)", borderRadius: 16 },
-  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
-  input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
+  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 0.5, fontSize: 18 },
+  collapseHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 60 },
+  collapseCard: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 64, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: "rgba(192,132,252,0.45)", backgroundColor: "rgba(46,16,80,0.55)" },
+  collapseTitle: { color: "#F8FAFC", fontWeight: "900", fontSize: 18, flex: 1 },
+  collapseChevron: { color: "#E9D5FF", fontWeight: "900", fontSize: 18 },
+  shield: { fontSize: 44 },
+  dotsButton: { width: 56, height: 56, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" },
+  dotsText: { color: "#F8FAFC", fontWeight: "900", fontSize: 18 },
+  membersRow: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 60 },
+  face: { width: 52, height: 52, borderRadius: 26 },
+  faceFallback: { backgroundColor: "#7C3AED", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "rgba(255,255,255,0.25)" },
+  faceLetter: { color: "#FFFFFF", fontWeight: "900", fontSize: 20 },
+  membersMore: { color: "#E9D5FF", fontWeight: "900", fontSize: 17 },
+  memberLine: { color: "#E2E8F0", fontSize: 16, paddingVertical: 4 },
+  versusRow: { gap: 5, paddingVertical: 5 },
+  versusHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  versusMine: { color: "#F0ABFC" },
+  versusXp: { color: "#FBBF24", fontWeight: "900", fontSize: 16 },
+  versusBar: { height: 16, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.45)", overflow: "hidden" },
+  versusFill: { height: "100%", borderRadius: 999, backgroundColor: "#64748B" },
+  versusFillMine: { backgroundColor: "#D946EF" },
+  shareBig: { width: "100%", minHeight: 64, borderRadius: 18, backgroundColor: "#9333EA", alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
+  shareBigText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", textAlign: "center" },
+  tiles: { flexDirection: "row", gap: 10 },
+  tile: { flex: 1, minHeight: 104, borderRadius: 20, borderWidth: 2, borderColor: "rgba(192,132,252,0.4)", backgroundColor: "rgba(46,16,80,0.55)", alignItems: "center", justifyContent: "center", gap: 2, padding: 8 },
+  tileOn: { borderColor: "#E879F9", backgroundColor: "rgba(147,51,234,0.35)" },
+  tileAlert: { borderColor: "#F59E0B", backgroundColor: "rgba(245,158,11,0.2)" },
+  tileIcon: { fontSize: 34 },
+  tileLabel: { color: "#FFFFFF", fontWeight: "900", fontSize: 17 },
+  tileSub: { color: "#E9D5FF", fontSize: 14, fontWeight: "700" },
+  treasuryValue: { color: "#FBBF24", fontSize: 28, fontWeight: "900" },
+  regionToggle: { minHeight: 56, justifyContent: "center", paddingHorizontal: 10 },
+  input: { color: "#F8FAFC", fontSize: 16, backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10, padding: 12, minHeight: 56 },
   memberRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
   memberInfo: { flex: 1, minWidth: 120, gap: 2 },
   qrImage: { width: 180, height: 180, alignSelf: "center", borderRadius: 8, backgroundColor: "#FFFFFF" },
-  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 48 },
-  smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
-  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 56 },
+  smallButtonText: { color: "#67E8F9", fontWeight: "900", fontSize: 15 },
+  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, minHeight: 56, justifyContent: "center" },
   dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
-  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7 },
+  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, minHeight: 56, justifyContent: "center" },
   dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
-  ghostButton: { paddingHorizontal: 8, paddingVertical: 7 },
-  ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
+  ghostButton: { paddingHorizontal: 10, paddingVertical: 7, minHeight: 56, justifyContent: "center" },
+  ghostText: { color: "#CBD5E1", fontWeight: "800", fontSize: 15 },
   notice: { color: "#67E8F9", padding: 9, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
   errorText: { color: "#FCA5A5", fontSize: 12 },
-  refresh: { padding: 8 },
+  refresh: { padding: 10, minHeight: 56, justifyContent: "center" },
   guidanceHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: "#26364A" },
   guidanceToggle: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 7 },
   guidanceToggleText: { color: "#67E8F9", fontWeight: "900", fontSize: 12 },
-  kindChoice: { flexGrow: 1, flexBasis: 140, borderWidth: 1, borderColor: "#26364A", borderRadius: 10, padding: 12, gap: 3, backgroundColor: "#0B1728" },
+  kindChoice: { flexGrow: 1, flexBasis: 140, minHeight: 72, justifyContent: "center", borderWidth: 1, borderColor: "#26364A", borderRadius: 10, padding: 12, gap: 3, backgroundColor: "#0B1728" },
   kindChoiceActive: { borderColor: "#22D3EE", backgroundColor: "#164E63" },
   kindChoiceText: { color: "#ECFEFF", fontWeight: "900", fontSize: 14 },
   tournamentPair: { gap: 6, paddingVertical: 6 },

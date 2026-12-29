@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
+import { Animated, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, StatusBar, ScrollView } from "react-native";
 import Svg, { Defs, Ellipse, LinearGradient as SvgLinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { HunterSprite } from "../components/HunterSprite";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
@@ -46,6 +46,13 @@ import {
 function resolveHunterRankTitle(nivel: number): string { return getRankFromSystem(nivel); }
 function localDateKey(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+/** Tempo restante curto da Missão Extra: "2h14" ou "45 min". */
+function formatRemaining(ms: number): string {
+  const totalMin = Math.max(1, Math.ceil(ms / 60_000));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`;
 }
 function weekKey(date = new Date()): string {
   const monday = new Date(date);
@@ -145,12 +152,18 @@ export function SoloRpgScreen() {
   const [trainMode, setTrainMode] = useState<TrainMode>("missoes");
   const [peopleMode, setPeopleMode] = useState<PeopleMode>("feed");
   const [showAttributes, setShowAttributes] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
   const xpAnim = useRef(new Animated.Value(0)).current;
   const xpShine = useRef(new Animated.Value(0)).current;
   const [systemBanner, setSystemBanner] = useState<string | null>(null);
   const [recentDrop, setRecentDrop] = useState<{ item: RPGItem; sourceLabel: string } | null>(null);
   const [shareMoment, setShareMoment] = useState<ShareMoment | null>(null);
-  const [onboardingStep, setOnboardingStep] = useState(0);
   const [remindersOn, setRemindersOn] = useState(false);
   const [ban, setBan] = useState<UserBan | null>(null);
   const [premiumGrant, setPremiumGrant] = useState<PremiumGrant | null>(null);
@@ -850,16 +863,19 @@ export function SoloRpgScreen() {
   const tabs: Array<{ key: ActiveTab; label: string; icon: string }> = [
     { key: "inicio", label: "Início", icon: "🏠" }, { key: "treinar", label: "Treinar", icon: "⚔️" }, { key: "guilda", label: "Guilda", icon: "🏰" }, { key: "inventario", label: "Itens", icon: "🎒" }, { key: "pessoas", label: "Pessoas", icon: "👥" },
   ];
-  const trainModes: Array<{ key: TrainMode; label: string; hint: string }> = [
-    { key: "missoes", label: "Missões", hint: "Desafios do dia e treino sugerido" },
-    { key: "livre", label: isPremium ? "Livre" : "Livre 🔒", hint: isPremium ? "Monte seu treino com o catálogo" : "⭐ Só para Premium" },
-    { key: "corrida", label: "Corrida", hint: "Km, tempo e ritmo" },
+  const trainModes: Array<{ key: TrainMode; label: string }> = [
+    { key: "missoes", label: "⚔️ Missões" },
+    { key: "livre", label: isPremium ? "🏋️ Livre" : "🔒 Livre ⭐" },
+    { key: "corrida", label: "🏃 Corrida" },
   ];
   const openTrain = (mode: TrainMode) => { setTrainMode(mode); handleTabPress("treinar"); };
   const runState = player as PlayerWithRuns;
   const prescribedState = player as PlayerWithPrescriptions;
   const evaluatedWorkouts = Array.isArray(prescribedState.evaluatedWorkoutReviews) ? prescribedState.evaluatedWorkoutReviews : [];
   const runHistory = Array.isArray(runState.runHistory) ? runState.runHistory : [];
+  const extraMission = (player as PlayerWithExtraMission).extraDailyMission;
+  const extraActive =
+    extraMission?.status === "active" && extraMission.expiresAt > nowMs ? extraMission : null;
   const totalRunKm = Number.isFinite(runState.totalRunKm) ? Number(runState.totalRunKm) : runHistory.reduce((total, run) => total + (Number(run.distanceKm) || 0), 0);
 
   return <SafeAreaView style={styles.container}>
@@ -868,12 +884,40 @@ export function SoloRpgScreen() {
     <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
       <View style={styles.pageContent}>
         <View style={styles.topBar}>
-          <View style={styles.playerInfo}>
-            <View style={styles.systemTagRow}><Text style={styles.systemTag}>[ SISTEMA DE CAÇADOR ]</Text>{isPremium && <Text style={styles.premiumPill}>⭐ PREMIUM</Text>}</View><Text style={styles.playerName} numberOfLines={1}>{displayName}</Text>
-            <Text style={styles.rankSub}>{rankTitle} • Nível {player.nivel} • {player.regiao}{(player.streakDays ?? 0) > 0 ? ` • 🔥 ${player.streakDays} ${player.streakDays === 1 ? "dia" : "dias"}` : ""}</Text>
-            <Text style={[styles.saveStatus, cloudStatus === "offline" && styles.saveStatusOffline]}>{cloudStatus === "saving" ? "● Salvando na nuvem..." : cloudStatus === "offline" ? "● Apenas local — tente sincronizar" : "● Progresso salvo"}</Text>
-          </View>
-          <TouchableOpacity style={styles.logoutLink} onPress={handleLogout}><Text style={styles.logoutLinkText}>Sair</Text></TouchableOpacity>
+          <Pressable
+            style={styles.playerInfo}
+            accessibilityRole="button"
+            accessibilityLabel="Ver meus pontos e progresso"
+            onPress={() => { handleTabPress("inicio"); setShowAttributes(true); }}
+          >
+            <Text style={styles.playerName} numberOfLines={1}>{displayName}</Text>
+            <Text style={styles.rankSub}>Nível {player.nivel} · {rankTitle}{isPremium ? " · ⭐" : ""}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.coinsPill, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            accessibilityLabel={`Moedas: ${player.moedas ?? 0}. Abrir itens e loja`}
+            onPress={() => handleTabPress("inventario")}
+          >
+            <Text style={styles.coinsText}>🪙 {(player.moedas ?? 0).toLocaleString("pt-BR")}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            accessibilityLabel="Lembretes e localização"
+            onPress={() => setShowMenu(true)}
+          >
+            <Text style={styles.iconBtnText}>🔔</Text>
+            {!remindersOn && <View style={styles.bellDot} />}
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir menu"
+            onPress={() => setShowMenu(true)}
+          >
+            <Text style={styles.iconBtnText}>•••</Text>
+          </Pressable>
         </View>
         {systemBanner && <TouchableOpacity style={styles.bannerBox} onPress={() => setSystemBanner(null)}><Text style={styles.bannerText}>[SISTEMA] {systemBanner} {savingState ? "(Salvando...)" : ""}</Text></TouchableOpacity>}
         {shareMoment && (
@@ -903,95 +947,166 @@ export function SoloRpgScreen() {
         <>
         {activeTab === "inicio" && <View style={styles.sectionGap}>
           {user && player.onboardingDone !== true && (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>BEM-VINDO AO SOLO FITNESS • {onboardingStep + 1}/3</Text>
-              <Text style={styles.statLine}>
-                {onboardingStep === 0
-                  ? "⚔️ Treine e ganhe XP. XP faz você subir de nível."
-                  : onboardingStep === 1
-                    ? "🎯 Todo dia tem missões novas. Faça as missões e mantenha a ofensiva 🔥 (dias seguidos treinando)."
-                    : "🏰 Na guilda (academia), um professor pode montar seu treino. Vamos começar?"}
-              </Text>
+            <View style={styles.welcomeCard}>
+              <Text style={styles.welcomeTitle}>👋 Bem-vindo!</Text>
+              <Text style={styles.statLine}>Toque em TREINAR HOJE e faça sua primeira missão.</Text>
               <View style={styles.quickRow}>
-                {onboardingStep < 2 ? (
-                  <TouchableOpacity style={styles.quickCard} onPress={() => setOnboardingStep(onboardingStep + 1)}>
-                    <Text style={styles.quickTitle}>Continuar</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity
-                    style={styles.quickCard}
-                    onPress={() => {
-                      void persistLocallyAndToCloud({ ...playerRef.current, onboardingDone: true }, user);
-                      openTrain("missoes");
-                    }}
-                  >
-                    <Text style={styles.quickTitle}>Começar a treinar</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity
-                  style={styles.quickCard}
+                <Pressable
+                  style={({ pressed }) => [styles.quickCard, pressed && styles.pressedBtn]}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void persistLocallyAndToCloud({ ...playerRef.current, onboardingDone: true }, user);
+                    openTrain("missoes");
+                  }}
+                >
+                  <Text style={styles.quickTitle}>▶ Começar</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.quickCard, pressed && styles.pressedBtn]}
+                  accessibilityRole="button"
                   onPress={() => void persistLocallyAndToCloud({ ...playerRef.current, onboardingDone: true }, user)}
                 >
                   <Text style={styles.quickTitle}>Pular</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
           )}
-          <View style={styles.heroCard}>
-            <View style={styles.heroAuraWrap}>
-              {/* Aura maior que o boneco, desenhada dentro do HunterSprite. */}
-              <HunterSprite player={player} size={80} />
-            </View>
-            <View style={styles.heroInfo}>
-              <Text style={styles.heroRank}>{rankTitle.toUpperCase()} • CAÇADOR</Text>
-              <Text style={styles.heroLevel}>Nível {player.nivel}</Text>
-              <View style={styles.xpBarTrack}>
-                <Animated.View style={[styles.xpBarFill, { width: xpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}>
-                  <Svg pointerEvents="none" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 15" style={styles.xpBarGradient}>
-                    <Defs>
-                      <SvgLinearGradient id="xpGrad" x1="0" y1="0" x2="1" y2="0">
-                        <Stop offset="0" stopColor="#2563EB" />
-                        <Stop offset="0.55" stopColor="#06B6D4" />
-                        <Stop offset="0.85" stopColor="#67E8F9" />
-                        <Stop offset="1" stopColor="#FFFFFF" />
-                      </SvgLinearGradient>
-                    </Defs>
-                    <Rect x={0} y={0} width={100} height={15} fill="url(#xpGrad)" />
-                  </Svg>
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.xpBarShine,
-                      {
-                        transform: [
-                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-90, 260] }) },
-                          { skewX: "-18deg" },
-                        ],
-                      },
-                    ]}
-                  />
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.xpBarShineThin,
-                      {
-                        transform: [
-                          { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-160, 190] }) },
-                          { skewX: "-18deg" },
-                        ],
-                      },
-                    ]}
-                  />
-                  <View pointerEvents="none" style={styles.xpBarTip} />
-                </Animated.View>
+
+          {/* Caçador grande: tocar abre/fecha personalizar (sexo/aura/equipados). */}
+          <Pressable
+            style={({ pressed }) => [styles.heroWrap, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            accessibilityLabel={showCustomize ? "Fechar personalizar avatar" : "Personalizar avatar"}
+            onPress={() => setShowCustomize((value) => !value)}
+          >
+            <HunterSprite player={player} size={195} />
+            {(player.streakDays ?? 0) > 0 && (
+              <View style={styles.streakBadge}>
+                <Text style={styles.streakBadgeText}>
+                  🔥 {player.streakDays} {player.streakDays === 1 ? "dia" : "dias"}
+                </Text>
               </View>
-              <Text style={styles.heroXpText}>{player.xp} de {xpNeeded} XP para o próximo nível</Text>
+            )}
+            <View style={styles.customizePill}>
+              <Text style={styles.customizePillText}>🎨 Personalizar {showCustomize ? "▲" : "▼"}</Text>
             </View>
-          </View>
+          </Pressable>
+          {showCustomize && (
+            <PlayerAvatar
+              player={player}
+              isPremium={isPremium}
+              hideStage
+              customInitiallyOpen
+              onChangeAppearance={(aparencia) =>
+                void persistLocallyAndToCloud({ ...playerRef.current, aparencia }, user, "Aparência atualizada!")
+              }
+            />
+          )}
+
+          {/* Nível/XP: tocar abre pontos + progresso (dados que saíram dos tiles). */}
+          <Pressable
+            style={styles.xpCard}
+            accessibilityRole="button"
+            accessibilityLabel={showAttributes ? "Fechar meus pontos" : "Ver meus pontos e progresso"}
+            onPress={() => setShowAttributes((value) => !value)}
+          >
+            <View style={styles.xpTopRow}>
+              <Text style={styles.xpLevelText}>Nível {player.nivel} · {rankTitle}</Text>
+              <Text style={styles.xpNumbers}>{player.xp} / {xpNeeded} XP {showAttributes ? "▲" : "▼"}</Text>
+            </View>
+            <View style={styles.xpBarTrack}>
+              <Animated.View style={[styles.xpBarFill, { width: xpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) }]}>
+                <Svg pointerEvents="none" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 15" style={styles.xpBarGradient}>
+                  <Defs>
+                    <SvgLinearGradient id="xpGrad" x1="0" y1="0" x2="1" y2="0">
+                      <Stop offset="0" stopColor="#2563EB" />
+                      <Stop offset="0.55" stopColor="#06B6D4" />
+                      <Stop offset="0.85" stopColor="#67E8F9" />
+                      <Stop offset="1" stopColor="#FFFFFF" />
+                    </SvgLinearGradient>
+                  </Defs>
+                  <Rect x={0} y={0} width={100} height={15} fill="url(#xpGrad)" />
+                </Svg>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.xpBarShine,
+                    {
+                      transform: [
+                        { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-90, 420] }) },
+                        { skewX: "-18deg" },
+                      ],
+                    },
+                  ]}
+                />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.xpBarShineThin,
+                    {
+                      transform: [
+                        { translateX: xpShine.interpolate({ inputRange: [0, 1], outputRange: [-160, 350] }) },
+                        { skewX: "-18deg" },
+                      ],
+                    },
+                  ]}
+                />
+                <View pointerEvents="none" style={styles.xpBarTip} />
+              </Animated.View>
+            </View>
+          </Pressable>
+          {showAttributes && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>💪 Seus pontos</Text>
+              {([
+                { key: "forca", label: "💪 Força" },
+                { key: "agilidade", label: "⚡ Agilidade" },
+                { key: "resistencia", label: "🛡️ Resistência" },
+                { key: "vitalidade", label: "❤️ Vitalidade" },
+              ] as const).map((attr) => (
+                <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>
+              ))}
+              <Text style={styles.statLine}>
+                🔥 Ofensiva: {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "dia" : "dias"} · recorde {player.bestStreak ?? 0} · {player.weeklyXpWeekKey === weekKey() ? player.weeklyXp ?? 0 : 0} XP na semana
+              </Text>
+              <Text style={styles.statLine}>🏃 Corrida: {totalRunKm.toFixed(2).replace(".", ",")} km no total</Text>
+              <Text style={styles.statLine}>🎒 Itens: {player.inventario.length} · 🪙 {player.moedas ?? 0} moedas</Text>
+              <Text style={styles.statLine}>📍 {player.regiao}</Text>
+            </View>
+          )}
+
           <Pressable style={({ pressed }) => [styles.bigTrainBtn, pressed && styles.pressedBtn]} onPress={() => openTrain("missoes")}>
             <Text style={styles.bigTrainText}>▶ TREINAR HOJE</Text>
-            <Text style={styles.bigTrainHint}>Missões do dia para ganhar XP</Text>
           </Pressable>
+
+          {/* No máximo 3 blocos: Extra (se ativa), Ranking da cidade e Duelo (se relevante). */}
+          <View style={styles.tileRow}>
+            {extraActive && (
+              <Pressable
+                style={({ pressed }) => [styles.homeTile, styles.tileExtra, pressed && styles.pressedBtn]}
+                accessibilityRole="button"
+                accessibilityLabel={`Missão Extra, faltam ${formatRemaining(extraActive.expiresAt - nowMs)}`}
+                onPress={() => openTrain("missoes")}
+              >
+                <Text style={styles.tileIcon}>⏱️</Text>
+                <Text style={styles.tileTitle}>Extra</Text>
+                <Text style={styles.tileValue}>{formatRemaining(extraActive.expiresAt - nowMs)} · +{extraActive.xpReward} XP</Text>
+              </Pressable>
+            )}
+            <Pressable
+              style={({ pressed }) => [styles.homeTile, styles.tileRanking, pressed && styles.pressedBtn]}
+              accessibilityRole="button"
+              accessibilityLabel={`Ranking de ${player.regiao}`}
+              onPress={() => { setPeopleMode("ranking"); handleTabPress("pessoas"); }}
+            >
+              <Text style={styles.tileIcon}>🏆</Text>
+              <Text style={styles.tileTitle}>Ranking</Text>
+              <Text style={styles.tileHint} numberOfLines={1}>{player.regiao}</Text>
+            </Pressable>
+          </View>
+          {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
+
+          {/* Evento/temporada/ofensiva quebrada: faixa compacta. */}
           <RetentionCards
             weeklyEvent={{
               titulo: eventoSemana.titulo,
@@ -1010,146 +1125,11 @@ export function SoloRpgScreen() {
             }}
             streakBroken={streakBroken}
           />
-          {locationGranted === false && player.locationPromptDismissed !== true && (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>📍 RANKING DA SUA CIDADE</Text>
-              <Text style={styles.statLine}>
-                Usamos sua localização só para te colocar no ranking da sua cidade. Nada mais.
-              </Text>
-              <View style={styles.quickRow}>
-                <TouchableOpacity style={styles.quickCard} onPress={() => void handleUseLocation()}>
-                  <Text style={styles.quickTitle}>Usar minha localização</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.quickCard}
-                  onPress={() =>
-                    void persistLocallyAndToCloud(
-                      { ...playerRef.current, locationPromptDismissed: true },
-                      user
-                    )
-                  }
-                >
-                  <Text style={styles.quickTitle}>Agora não</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-          {user && <DuelPanel uid={user.uid} moedas={player.moedas ?? 0} onReward={handleReward} onSpendCoins={handleSpendCoins} />}
-          <View style={styles.tileGrid}>
-            <View style={[styles.tile, styles.tileFire]}>
-              <Text style={styles.tileIcon}>🔥</Text>
-              <Text style={styles.tileTitle}>Ofensiva: {player.streakDays ?? 0} {(player.streakDays ?? 0) === 1 ? "dia" : "dias"}</Text>
-              <Text style={styles.tileHint}>Recorde {player.bestStreak ?? 0} dias • {player.weeklyXpWeekKey === weekKey() ? player.weeklyXp ?? 0 : 0} XP na semana</Text>
-            </View>
-            <Pressable style={({ pressed }) => [styles.tile, styles.tileRun, pressed && styles.pressedBtn]} onPress={() => openTrain("corrida")}>
-              <Text style={styles.tileIcon}>🏃</Text>
-              <Text style={styles.tileTitle}>Corrida</Text>
-              <Text style={styles.tileHint}>{totalRunKm.toFixed(1).replace(".", ",")} km no total</Text>
-            </Pressable>
-            <Pressable style={({ pressed }) => [styles.tile, styles.tileGuild, pressed && styles.pressedBtn]} onPress={() => handleTabPress("guilda")}>
-              <Text style={styles.tileIcon}>🏰</Text>
-              <Text style={styles.tileTitle}>Minha guilda</Text>
-              <Text style={styles.tileHint}>Professor, séries e avaliações</Text>
-            </Pressable>
-            <Pressable style={({ pressed }) => [styles.tile, styles.tileCoins, pressed && styles.pressedBtn]} onPress={() => handleTabPress("inventario")}>
-              <Text style={styles.tileIcon}>🪙</Text>
-              <Text style={styles.tileTitle}>{player.moedas ?? 0} moedas</Text>
-              <Text style={styles.tileHint}>Loja e itens</Text>
-            </Pressable>
-          </View>
-          {!remindersOn && (
-            <Pressable
-              style={({ pressed }) => [styles.quickCard, pressed && styles.pressedBtn]}
-              onPress={() =>
-                void enableReminders().then((ok) => {
-                  setRemindersOn(ok);
-                  setSystemBanner(ok ? "Lembretes ativados: missões às 18h e aviso da Missão Extra." : "Permissão de notificação não concedida.");
-                })
-              }
-            >
-              <Text style={styles.quickTitle}>🔔 Ativar lembretes</Text>
-              <Text style={styles.quickHint}>Missões do dia e Missão Extra expirando</Text>
-            </Pressable>
-          )}
-          <PlayerAvatar
-            player={player}
-            isPremium={isPremium}
-            onChangeAppearance={(aparencia) =>
-              void persistLocallyAndToCloud({ ...playerRef.current, aparencia }, user, "Aparência atualizada!")
-            }
-          />
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>SEU PROGRESSO</Text>
-            <Text style={styles.statLine}>Nível: {player.nivel} • XP: {player.xp} de {xpNeeded} para o próximo nível</Text>
-            <Text style={styles.statLine}>Moedas: {player.moedas ?? 0} 🪙</Text>
-            <Text style={styles.statLine}>Corrida: {totalRunKm.toFixed(2).replace(".", ",")} km no total</Text>
-            <Text style={styles.statLine}>Itens que você tem: {player.inventario.length}</Text>
-          </View>
-          <PremiumPanel
-            isPremium={isPremium}
-            isMaster={isMaster}
-            expiresAt={premiumGrant?.expiresAt ?? (trialActive ? retentionPlayer.premiumTrialUntil ?? null : null)}
-            onStartTrial={handleStartTrial}
-            trialAvailable={trialAvailable}
-            potionAvailable={player.premiumPotionWeekKey !== weekKey()}
-            onCollectPotion={handleCollectPremiumPotion}
-            dismissed={player.premiumCardDismissedWeekKey === weekKey()}
-            onDismiss={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: weekKey() }, user)}
-            onReopen={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: undefined }, user)}
-          />
-          {user && (
-            <ProfessionalPanel
-              uid={user.uid}
-              displayName={displayName}
-              isMaster={isMaster}
-              profile={professionalProfile}
-              canOpenWorkspace={canOpenProfessional}
-              onOpenWorkspace={() => setProfessionalMode(true)}
-            />
-          )}
-          <InstallAppButton />
-          <View style={styles.card}>
-            <TouchableOpacity onPress={() => setShowAttributes((value) => !value)}>
-              <Text style={styles.cardTitle}>💪 Seus pontos de força {showAttributes ? "▲ fechar" : "▼ abrir"}</Text>
-            </TouchableOpacity>
-            {showAttributes && ([{ key: "forca", label: "Força" }, { key: "agilidade", label: "Agilidade" }, { key: "resistencia", label: "Resistência" }, { key: "vitalidade", label: "Vitalidade" }] as const).map((attr) => <Text key={attr.key} style={styles.statLine}>{attr.label}: {effectiveStats[attr.key]}</Text>)}
-          </View>
-          {evaluatedWorkouts.length > 0 && (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>AVALIAÇÕES DO PROFESSOR</Text>
-              {evaluatedWorkouts.slice(0, 3).map((entry) => {
-                const dropRarity = entry.droppedItemRarity ? getRarityMeta(entry.droppedItemRarity) : null;
-                return (
-                  <View key={entry.reviewId} style={styles.evalItem}>
-                    <Text style={styles.statLine}>
-                      {entry.prescriptionTitle} • {entry.outcome === "approved" ? "Aprovado" : "Ajuste solicitado"}
-                    </Text>
-                    <Text style={styles.evalMeta}>
-                      Prof. {entry.coachName} • {new Date(entry.evaluatedAt).toLocaleDateString()}
-                      {entry.outcome === "approved" ? ` • +${entry.xpAwarded} XP • +${entry.coinsAwarded} moedas` : ""}
-                    </Text>
-                    {entry.feedbackNote ? <Text style={styles.evalMeta}>Comentário do professor: {entry.feedbackNote}</Text> : null}
-                    {entry.droppedItemName && dropRarity ? (
-                      <Text style={[styles.evalDrop, { color: dropRarity.color }]}>★ Item ganho: {entry.droppedItemName}</Text>
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
-          )}
-          <TouchableOpacity
-            style={styles.privacyLink}
-            onPress={() => setShowPrivacy(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Abrir privacidade e termos"
-          >
-            <Text style={styles.privacyLinkText}>🔒 Privacidade e termos</Text>
-          </TouchableOpacity>
         </View>}
         {activeTab === "treinar" && <View style={styles.sectionGap}>
           <View style={styles.segmentRow}>{trainModes.map((mode) => {
             const selected = trainMode === mode.key;
-            return <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && { backgroundColor: TAB_THEMES.treinar.activeBg, borderColor: TAB_THEMES.treinar.accent }]} onPress={() => setTrainMode(mode.key)}><Text style={[styles.segmentText, selected && { color: "#FFFFFF" }]}>{mode.label}</Text><Text style={styles.segmentHint}>{mode.hint}</Text></TouchableOpacity>;
+            return <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && { backgroundColor: TAB_THEMES.treinar.activeBg, borderColor: TAB_THEMES.treinar.accent }]} onPress={() => setTrainMode(mode.key)}><Text style={[styles.segmentText, selected && { color: "#FFFFFF" }]}>{mode.label}</Text></TouchableOpacity>;
           })}</View>
           {trainMode === "missoes" && (
             <QuestsPanel
@@ -1166,9 +1146,7 @@ export function SoloRpgScreen() {
               <FreeWorkoutPanel player={player} onUpdatePlayer={handleUpdatePlayer} />
             ) : (
               <View style={styles.sectionGap}>
-                <Text style={styles.statLine}>
-                  🔒 O Treino Livre é um benefício Premium: monte seu treino com o catálogo de exercícios.
-                </Text>
+                <Text style={styles.paywallText}>🔒 Treino Livre é Premium.</Text>
                 <PremiumPanel isPremium={false} onStartTrial={handleStartTrial} trialAvailable={trialAvailable} />
               </View>
             ))}
@@ -1191,16 +1169,15 @@ export function SoloRpgScreen() {
             <View style={styles.segmentRow}>
               {(
                 [
-                  { key: "feed", label: "📣 Feed", hint: "Treinos da galera" },
-                  { key: "pessoas", label: "👥 Pessoas", hint: "Amigos e mensagens" },
-                  { key: "ranking", label: "🏆 Ranking", hint: "Caçadores da região" },
+                  { key: "feed", label: "📣 Feed" },
+                  { key: "pessoas", label: "👥 Pessoas" },
+                  { key: "ranking", label: "🏆 Ranking" },
                 ] as const
               ).map((mode) => {
                 const selected = peopleMode === mode.key;
                 return (
                   <TouchableOpacity key={mode.key} style={[styles.segmentBtn, selected && { backgroundColor: TAB_THEMES.pessoas.activeBg, borderColor: TAB_THEMES.pessoas.accent }]} onPress={() => setPeopleMode(mode.key)}>
                     <Text style={[styles.segmentText, selected && { color: "#FFFFFF" }]}>{mode.label}</Text>
-                    <Text style={styles.segmentHint}>{mode.hint}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1218,6 +1195,153 @@ export function SoloRpgScreen() {
         )}
       </View>
     </ScrollView>
+    <Modal visible={showMenu} animationType="slide" onRequestClose={() => setShowMenu(false)}>
+      <SafeAreaView style={styles.menuContainer}>
+        <TabBackground theme={TAB_THEMES.inicio} />
+        <ScrollView contentContainerStyle={styles.menuContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.menuHeader}>
+            <Text style={styles.menuTitle}>Menu</Text>
+            <Pressable
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedBtn]}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar menu"
+              onPress={() => setShowMenu(false)}
+            >
+              <Text style={styles.iconBtnText}>✕</Text>
+            </Pressable>
+          </View>
+          <Text style={[styles.saveStatus, cloudStatus === "offline" && styles.saveStatusOffline]}>
+            {cloudStatus === "saving" ? "● Salvando na nuvem..." : cloudStatus === "offline" ? "● Apenas local — tente sincronizar" : "● Progresso salvo"}
+          </Text>
+
+          <Pressable
+            style={({ pressed }) => [styles.menuBtn, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            onPress={() => { setShowMenu(false); handleTabPress("inicio"); setShowAttributes(true); }}
+          >
+            <Text style={styles.menuBtnText}>💪 Meus pontos e progresso</Text>
+          </Pressable>
+
+          {/* Permissão de notificação: descrição curta mantida (a pessoa precisa saber o que vai receber). */}
+          {remindersOn ? (
+            <View style={styles.menuBtn}>
+              <Text style={styles.menuBtnText}>🔔 Lembretes ativados ✓</Text>
+            </View>
+          ) : (
+            <Pressable
+              style={({ pressed }) => [styles.menuBtn, pressed && styles.pressedBtn]}
+              accessibilityRole="button"
+              onPress={() =>
+                void enableReminders().then((ok) => {
+                  setRemindersOn(ok);
+                  setSystemBanner(ok ? "Lembretes ativados: missões às 18h e aviso da Missão Extra." : "Permissão de notificação não concedida.");
+                  setShowMenu(false);
+                })
+              }
+            >
+              <Text style={styles.menuBtnText}>🔔 Ativar lembretes</Text>
+              <Text style={styles.menuDesc}>Avisamos às 18h se faltar missão e quando a Missão Extra estiver acabando.</Text>
+            </Pressable>
+          )}
+
+          {/* Permissão de localização: descrição curta mantida (uso só no ranking). */}
+          <View style={styles.menuSection}>
+            <Pressable
+              style={({ pressed }) => [styles.menuBtn, pressed && styles.pressedBtn]}
+              accessibilityRole="button"
+              onPress={() => void handleUseLocation().then(() => setShowMenu(false))}
+            >
+              <Text style={styles.menuBtnText}>
+                📍 {locationGranted ? `Minha cidade: ${player.regiao}` : "Usar minha localização"}
+              </Text>
+              <Text style={styles.menuDesc}>Usamos só para te colocar no ranking da sua cidade. Nada mais.</Text>
+            </Pressable>
+            {locationGranted === false && player.locationPromptDismissed !== true && (
+              <Pressable
+                style={({ pressed }) => [styles.menuBtnGhost, pressed && styles.pressedBtn]}
+                accessibilityRole="button"
+                onPress={() =>
+                  void persistLocallyAndToCloud(
+                    { ...playerRef.current, locationPromptDismissed: true },
+                    user
+                  )
+                }
+              >
+                <Text style={styles.menuBtnGhostText}>Agora não</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <PremiumPanel
+            isPremium={isPremium}
+            isMaster={isMaster}
+            expiresAt={premiumGrant?.expiresAt ?? (trialActive ? retentionPlayer.premiumTrialUntil ?? null : null)}
+            onStartTrial={handleStartTrial}
+            trialAvailable={trialAvailable}
+            potionAvailable={player.premiumPotionWeekKey !== weekKey()}
+            onCollectPotion={handleCollectPremiumPotion}
+            dismissed={player.premiumCardDismissedWeekKey === weekKey()}
+            onDismiss={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: weekKey() }, user)}
+            onReopen={() => void persistLocallyAndToCloud({ ...playerRef.current, premiumCardDismissedWeekKey: undefined }, user)}
+          />
+
+          {user && canOpenProfessional && (
+            <ProfessionalPanel
+              uid={user.uid}
+              displayName={displayName}
+              isMaster={isMaster}
+              profile={professionalProfile}
+              canOpenWorkspace={canOpenProfessional}
+              onOpenWorkspace={() => { setShowMenu(false); setProfessionalMode(true); }}
+            />
+          )}
+
+          {evaluatedWorkouts.length > 0 && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>🏋️ Avaliações do professor</Text>
+              {evaluatedWorkouts.slice(0, 3).map((entry) => {
+                const dropRarity = entry.droppedItemRarity ? getRarityMeta(entry.droppedItemRarity) : null;
+                return (
+                  <View key={entry.reviewId} style={styles.evalItem}>
+                    <Text style={styles.statLine}>
+                      {entry.prescriptionTitle} • {entry.outcome === "approved" ? "Aprovado" : "Ajuste solicitado"}
+                    </Text>
+                    <Text style={styles.evalMeta}>
+                      Prof. {entry.coachName} • {new Date(entry.evaluatedAt).toLocaleDateString()}
+                      {entry.outcome === "approved" ? ` • +${entry.xpAwarded} XP • +${entry.coinsAwarded} moedas` : ""}
+                    </Text>
+                    {entry.feedbackNote ? <Text style={styles.evalMeta}>Comentário do professor: {entry.feedbackNote}</Text> : null}
+                    {entry.droppedItemName && dropRarity ? (
+                      <Text style={[styles.evalDrop, { color: dropRarity.color }]}>★ Item ganho: {entry.droppedItemName}</Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          <InstallAppButton />
+
+          <Pressable
+            style={({ pressed }) => [styles.menuBtn, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir privacidade e termos"
+            onPress={() => { setShowMenu(false); setShowPrivacy(true); }}
+          >
+            <Text style={styles.menuBtnText}>🔒 Privacidade e termos</Text>
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [styles.menuBtn, styles.menuBtnDanger, pressed && styles.pressedBtn]}
+            accessibilityRole="button"
+            onPress={() => { setShowMenu(false); void handleLogout(); }}
+          >
+            <Text style={styles.menuBtnText}>🚪 Sair da conta</Text>
+            <Text style={styles.menuDesc}>Seu progresso fica salvo na conta.</Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
     <PrivacyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} />
     {!professionalMode && (
       <View style={[styles.bottomBar, { borderTopColor: theme.border }]}>
@@ -1236,42 +1360,100 @@ export function SoloRpgScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" }, scrollView: { flex: 1 }, scrollContent: { padding: 12, paddingBottom: 24, width: "100%", maxWidth: "100%", overflow: "hidden" }, pageContent: { width: "100%", maxWidth: 820, minWidth: 0, alignSelf: "center", gap: 12, overflow: "hidden" }, centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }, alertTitle: { color: "#00E5FF", fontSize: 13, fontWeight: "900", textAlign: "center" }, topBar: { backgroundColor: "rgba(10,25,47,0.72)", borderWidth: 1, borderColor: "rgba(56,189,248,0.35)", borderRadius: 14, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }, playerInfo: { flex: 1, gap: 3 }, systemTag: { color: "#22D3EE", fontSize: 10, letterSpacing: 1, fontWeight: "900" }, playerName: { color: "#FFFFFF", fontSize: 24, fontWeight: "900" }, rankSub: { color: "#CBD5E1", fontSize: 13, lineHeight: 17 }, saveStatus: { color: "#34D399", fontSize: 12, fontWeight: "700" }, saveStatusOffline: { color: "#FBBF24" }, topActions: { flexDirection: "row", gap: 6 }, saveBtn: { backgroundColor: "#164E63", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, saveText: { color: "#CFFAFE", fontSize: 11, fontWeight: "900" }, logoutBtn: { backgroundColor: "#35151B", paddingHorizontal: 11, paddingVertical: 9, borderRadius: 7 }, logoutText: { color: "#FECACA", fontSize: 11, fontWeight: "900" }, disabledBtn: { opacity: 0.5 }, bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 8, padding: 10, minHeight: 48, justifyContent: "center" }, bannerText: { color: "#BAE6FD", fontSize: 12, lineHeight: 17 }, tabsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, tabBtn: { flexGrow: 1, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" }, tabBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, tabText: { color: "#CBD5E1", fontSize: 13, fontWeight: "800" }, tabTextActive: { color: "#ECFEFF" }, sectionGap: { gap: 12 }, quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, quickCard: { flexGrow: 1, flexBasis: 150, minHeight: 52, justifyContent: "center", backgroundColor: "rgba(11,42,58,0.78)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 14, padding: 12, gap: 3 }, quickTitle: { color: "#ECFEFF", fontSize: 14, fontWeight: "900" }, quickHint: { color: "#A5F3FC", fontSize: 12, lineHeight: 16 }, segmentRow: { flexDirection: "row", gap: 6 }, segmentBtn: { flex: 1, minHeight: 52, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 10, borderWidth: 1, borderColor: "rgba(148,163,184,0.35)", borderRadius: 12, backgroundColor: "rgba(15,23,42,0.78)", alignItems: "center", gap: 2 }, segmentBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" }, segmentText: { color: "#CBD5E1", fontSize: 12, fontWeight: "900" }, segmentTextActive: { color: "#ECFEFF" }, segmentHint: { color: "#94A3B8", fontSize: 11, textAlign: "center", lineHeight: 14 }, card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 14, padding: 13, gap: 7 }, cardTitle: { color: "#67E8F9", fontSize: 14, fontWeight: "900", letterSpacing: 0.7 }, statLine: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 }, evalItem: { gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#1E293B" }, evalMeta: { color: "#94A3B8", fontSize: 11 }, evalDrop: { fontSize: 12, fontWeight: "800" },
-  logoutLink: { paddingHorizontal: 10, paddingVertical: 6, minHeight: 48, justifyContent: "center" },
-  logoutLinkText: { color: "#94A3B8", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
-  bigTrainBtn: { width: "100%", maxWidth: "100%", alignSelf: "stretch", backgroundColor: "#EA580C", borderColor: "#FB923C", borderWidth: 1, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 14, alignItems: "center", gap: 3, shadowColor: "#EF4444", shadowOpacity: 0.55, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
-  bigTrainText: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", letterSpacing: 0.5 },
-  bigTrainHint: { color: "#FFEDD5", fontSize: 13, fontWeight: "700" },
-  bottomBar: { flexDirection: "row", backgroundColor: "rgba(4,10,22,0.94)", borderTopWidth: 1, borderTopColor: "#164E63", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, width: "100%", maxWidth: 820, alignSelf: "center" },
-  bottomTab: { flex: 1, minWidth: 0, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 1, borderRadius: 10, paddingHorizontal: 2 },
-  bottomTabActive: { backgroundColor: "#164E63" },
-  bottomTabIcon: { fontSize: 20 },
-  bottomTabText: { color: "#94A3B8", fontSize: 12, fontWeight: "800" },
-  bottomTabTextActive: { color: "#ECFEFF" },
-  systemTagRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  premiumPill: { backgroundColor: "#F59E0B", color: "#1C1005", fontSize: 11, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
-  heroCard: { width: "100%", maxWidth: "100%", overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "rgba(14,60,100,0.45)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 14, shadowColor: "#0EA5E9", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
-  heroAuraWrap: { width: 132, height: 152, maxWidth: "42%", overflow: "hidden", alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  heroInfo: { flex: 1, flexShrink: 1, minWidth: 0, gap: 4 },
-  heroRank: { color: "#FBBF24", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
-  heroLevel: { color: "#FFFFFF", fontSize: 30, fontWeight: "900", lineHeight: 34 },
-  xpBarTrack: { height: 15, backgroundColor: "rgba(15,23,42,0.9)", borderColor: "rgba(103,232,249,0.8)", borderWidth: 1, borderRadius: 999, overflow: "hidden", marginTop: 4, shadowColor: "#22D3EE", shadowOpacity: 0.85, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 6 },
+  container: { flex: 1, width: "100%", minHeight: 0, backgroundColor: "#04070F" },
+  scrollView: { flex: 1 },
+  scrollContent: { padding: 16, paddingBottom: 24, width: "100%", maxWidth: "100%", overflow: "hidden" },
+  pageContent: { width: "100%", maxWidth: 820, minWidth: 0, alignSelf: "center", gap: 12, overflow: "hidden" },
+  centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: 20, gap: 12 },
+  alertTitle: { color: "#00E5FF", fontSize: 16, fontWeight: "900", textAlign: "center" },
+  sectionGap: { gap: 14 },
+  pressedBtn: { transform: [{ scale: 0.97 }], opacity: 0.92 },
+
+  // Topo compacto: nome/nível · moedas · sino · menu
+  topBar: { flexDirection: "row", alignItems: "center", gap: 8 },
+  playerInfo: { flex: 1, minWidth: 0, minHeight: 56, justifyContent: "center", gap: 2 },
+  playerName: { color: "#FFFFFF", fontSize: 23, fontWeight: "900" },
+  rankSub: { color: "#C7D6F5", fontSize: 14, fontWeight: "700" },
+  coinsPill: { minHeight: 56, justifyContent: "center", backgroundColor: "rgba(255,255,255,0.10)", borderWidth: 2, borderColor: "#FFD34D", borderRadius: 999, paddingHorizontal: 14 },
+  coinsText: { color: "#FFD34D", fontSize: 17, fontWeight: "900" },
+  iconBtn: { width: 56, height: 56, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.10)", alignItems: "center", justifyContent: "center", position: "relative" },
+  iconBtnText: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  bellDot: { position: "absolute", top: 8, right: 8, width: 12, height: 12, borderRadius: 999, backgroundColor: "#FF4757" },
+
+  bannerBox: { backgroundColor: "#10263A", borderColor: "#22D3EE", borderWidth: 1, borderRadius: 14, padding: 14, minHeight: 56, justifyContent: "center" },
+  bannerText: { color: "#BAE6FD", fontSize: 15, lineHeight: 21, fontWeight: "700" },
+
+  // Boas-vindas: 1 card curto
+  welcomeCard: { backgroundColor: "rgba(14,60,100,0.55)", borderColor: "rgba(56,189,248,0.55)", borderWidth: 1, borderRadius: 20, padding: 16, gap: 10 },
+  welcomeTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "900" },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  quickCard: { flexGrow: 1, flexBasis: 140, minHeight: 60, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(11,42,58,0.85)", borderColor: "rgba(56,189,248,0.5)", borderWidth: 1, borderRadius: 16, padding: 12 },
+  quickTitle: { color: "#ECFEFF", fontSize: 17, fontWeight: "900" },
+
+  // Caçador grande clicável + ofensiva
+  heroWrap: { alignItems: "center", justifyContent: "center", position: "relative", minHeight: 56 },
+  streakBadge: { position: "absolute", right: 2, top: 22, backgroundColor: "#FF6B35", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, shadowColor: "#FF6B35", shadowOpacity: 0.55, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
+  streakBadgeText: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
+  customizePill: { marginTop: -6, backgroundColor: "rgba(255,255,255,0.12)", borderWidth: 1, borderColor: "rgba(56,189,248,0.55)", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
+  customizePillText: { color: "#BAE6FD", fontSize: 15, fontWeight: "900" },
+
+  // XP brilhoso (varredura forte contínua) — tocar abre pontos/progresso
+  xpCard: { minHeight: 56, justifyContent: "center", gap: 8, paddingVertical: 4 },
+  xpTopRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  xpLevelText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
+  xpNumbers: { color: "#BFE9FF", fontSize: 16, fontWeight: "800" },
+  xpBarTrack: { height: 22, backgroundColor: "#0B1C3D", borderColor: "#22D3EE", borderWidth: 2, borderRadius: 999, overflow: "hidden", shadowColor: "#22D3EE", shadowOpacity: 0.85, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 6 },
   xpBarFill: { height: "100%", borderRadius: 999, backgroundColor: "#0891B2", overflow: "hidden" },
   xpBarGradient: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
-  xpBarShine: { position: "absolute", top: -2, bottom: -2, left: 0, width: 64, backgroundColor: "rgba(255,255,255,0.85)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 14, shadowOffset: { width: 0, height: 0 } },
-  xpBarShineThin: { position: "absolute", top: -2, bottom: -2, left: 0, width: 26, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } },
-  xpBarTip: { position: "absolute", right: 0, top: 0, bottom: 0, width: 14, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
-  heroXpText: { color: "#BAE6FD", fontSize: 12, fontWeight: "700" },
-  tileGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: { flexGrow: 1, flexBasis: "46%", minHeight: 96, borderWidth: 1, borderRadius: 16, padding: 13, gap: 3 },
-  tileFire: { backgroundColor: "rgba(154,52,18,0.45)", borderColor: "rgba(251,146,60,0.55)" },
-  tileRun: { backgroundColor: "rgba(6,78,59,0.48)", borderColor: "rgba(52,211,153,0.55)" },
-  tileGuild: { backgroundColor: "rgba(76,29,149,0.45)", borderColor: "rgba(192,132,252,0.55)" },
-  tileCoins: { backgroundColor: "rgba(120,53,15,0.48)", borderColor: "rgba(251,191,36,0.55)" },
-  tileIcon: { fontSize: 28 },
-  tileTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
-  tileHint: { color: "#E2E8F0", fontSize: 12, lineHeight: 16 },
-  pressedBtn: { transform: [{ scale: 0.97 }], opacity: 0.92 },
-  privacyLink: { minHeight: 52, alignItems: "center", justifyContent: "center", paddingVertical: 10 },
-  privacyLinkText: { color: "#7DD3FC", fontSize: 15, fontWeight: "800", textDecorationLine: "underline" },
+  xpBarShine: { position: "absolute", top: -2, bottom: -2, left: 0, width: 72, backgroundColor: "rgba(255,255,255,0.85)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 14, shadowOffset: { width: 0, height: 0 } },
+  xpBarShineThin: { position: "absolute", top: -2, bottom: -2, left: 0, width: 30, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } },
+  xpBarTip: { position: "absolute", right: 0, top: 0, bottom: 0, width: 16, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.95)", shadowColor: "#FFFFFF", shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
+
+  card: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(56,189,248,0.32)", borderWidth: 1, borderRadius: 18, padding: 16, gap: 8 },
+  cardTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
+  statLine: { color: "#E2E8F0", fontSize: 16, lineHeight: 22 },
+  evalItem: { gap: 3, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#1E293B" },
+  evalMeta: { color: "#A5B4C9", fontSize: 14, lineHeight: 19 },
+  evalDrop: { fontSize: 15, fontWeight: "800" },
+
+  bigTrainBtn: { width: "100%", minHeight: 76, alignSelf: "stretch", justifyContent: "center", backgroundColor: "#EA580C", borderColor: "#FB923C", borderWidth: 1, borderRadius: 22, paddingHorizontal: 14, alignItems: "center", shadowColor: "#EF4444", shadowOpacity: 0.55, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  bigTrainText: { color: "#FFFFFF", fontSize: 25, fontWeight: "900", letterSpacing: 0.5 },
+
+  // Blocos do Início (Extra / Ranking): ícone + nome + número
+  tileRow: { flexDirection: "row", gap: 12 },
+  homeTile: { flex: 1, minHeight: 108, borderWidth: 2, borderRadius: 20, padding: 12, alignItems: "center", justifyContent: "center", gap: 3 },
+  tileExtra: { backgroundColor: "rgba(245,158,11,0.16)", borderColor: "#F59E0B" },
+  tileRanking: { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.22)" },
+  tileIcon: { fontSize: 34 },
+  tileTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "900" },
+  tileValue: { color: "#FFD34D", fontSize: 16, fontWeight: "900" },
+  tileHint: { color: "#C7D6F5", fontSize: 14, fontWeight: "700", maxWidth: "100%" },
+
+  // Segmentos Treinar/Pessoas: ícone + palavra
+  segmentRow: { flexDirection: "row", gap: 8, backgroundColor: "rgba(0,0,0,0.35)", borderRadius: 18, padding: 5 },
+  segmentBtn: { flex: 1, minHeight: 58, justifyContent: "center", paddingHorizontal: 4, borderWidth: 1, borderColor: "transparent", borderRadius: 14, alignItems: "center" },
+  segmentText: { color: "#DBE7FF", fontSize: 16, fontWeight: "900", textAlign: "center" },
+  paywallText: { color: "#FFFFFF", fontSize: 19, fontWeight: "900", textAlign: "center", paddingVertical: 6 },
+
+  // Menu •••
+  menuContainer: { flex: 1, backgroundColor: "#04070F" },
+  menuContent: { padding: 16, paddingBottom: 32, gap: 12, width: "100%", maxWidth: 820, alignSelf: "center" },
+  menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  menuTitle: { color: "#FFFFFF", fontSize: 26, fontWeight: "900" },
+  saveStatus: { color: "#34D399", fontSize: 14, fontWeight: "700" },
+  saveStatusOffline: { color: "#FBBF24" },
+  menuSection: { gap: 8 },
+  menuBtn: { minHeight: 64, justifyContent: "center", backgroundColor: "rgba(15,23,42,0.85)", borderColor: "rgba(56,189,248,0.4)", borderWidth: 1, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12, gap: 4 },
+  menuBtnDanger: { borderColor: "rgba(248,113,113,0.5)" },
+  menuBtnText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
+  menuDesc: { color: "#C7D6F5", fontSize: 15, lineHeight: 20 },
+  menuBtnGhost: { minHeight: 56, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: "rgba(226,232,240,0.35)", borderRadius: 16, paddingHorizontal: 16 },
+  menuBtnGhostText: { color: "#E2E8F0", fontSize: 16, fontWeight: "800" },
+  logoutBtn: { minHeight: 60, justifyContent: "center", backgroundColor: "#35151B", borderRadius: 16, paddingHorizontal: 20 },
+  logoutText: { color: "#FECACA", fontSize: 17, fontWeight: "900" },
+
+  bottomBar: { flexDirection: "row", backgroundColor: "rgba(4,10,22,0.94)", borderTopWidth: 1, borderTopColor: "#164E63", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, width: "100%", maxWidth: 820, alignSelf: "center" },
+  bottomTab: { flex: 1, minWidth: 0, minHeight: 58, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 14, paddingHorizontal: 2 },
+  bottomTabIcon: { fontSize: 22 },
+  bottomTabText: { color: "#94A3B8", fontSize: 13, fontWeight: "800" },
 });

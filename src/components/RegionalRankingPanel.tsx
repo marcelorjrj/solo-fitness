@@ -195,17 +195,30 @@ export function RegionalRankingPanel({
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.subLabel}>
-        {localizando
-          ? "Detectando sua localização…"
-          : semLocalizacao
-            ? `Sem acesso à localização. Mostrando sua última região conhecida: ${player.regiao}`
-            : `Ranking de onde você está: ${player.regiao}`}
-      </Text>
+      <View style={styles.locationRow}>
+        <Text style={styles.subLabel}>
+          {localizando ? "📍 Localizando…" : `📍 ${player.regiao}${semLocalizacao ? " (última conhecida)" : ""}`}
+        </Text>
+        <TouchableOpacity style={styles.locationBtn} onPress={() => void atualizarLocalizacao()} disabled={localizando}>
+          <Text style={styles.locationBtnText}>{localizando ? "…" : "📍 Localização"}</Text>
+        </TouchableOpacity>
+      </View>
+      {entries.some((entry) => entry.uid === uid) && (
+        <View style={styles.myPosition}>
+          <Text style={styles.myPositionPos}>#{entries.findIndex((entry) => entry.uid === uid) + 1}</Text>
+          <View style={styles.nameBox}>
+            <Text style={styles.myPositionName}>Você</Text>
+            <Text style={styles.myPositionMeta}>
+              {entries.find((entry) => entry.uid === uid)?.xp ?? 0} XP • Nv. {player.nivel} • {player.regiao}
+            </Text>
+          </View>
+          <Text style={styles.myPositionTrophy}>🏆</Text>
+        </View>
+      )}
       {friendNotice && <Text style={styles.friendNotice}>{friendNotice}</Text>}
       {entries.some((entry) => entry.uid === uid) && (
         <TouchableOpacity
-          style={styles.locateBtn}
+          style={styles.shareBig}
           onPress={() => {
             const pos = entries.findIndex((entry) => entry.uid === uid) + 1;
             void shareMoment({
@@ -225,12 +238,7 @@ export function RegionalRankingPanel({
             }).catch(() => undefined);
           }}
         >
-          <Text style={styles.locateText}>📣 Compartilhar minha posição</Text>
-        </TouchableOpacity>
-      )}
-      {semLocalizacao && (
-        <TouchableOpacity style={styles.locateBtn} onPress={() => void atualizarLocalizacao()} disabled={localizando}>
-          <Text style={styles.locateText}>{localizando ? "Localizando…" : "Usar minha localização"}</Text>
+          <Text style={styles.shareBigText}>📣 COMPARTILHAR MINHA POSIÇÃO</Text>
         </TouchableOpacity>
       )}
 
@@ -248,7 +256,7 @@ export function RegionalRankingPanel({
             para aparecer no ranking e convide a galera da cidade para disputar com você. 🏆
           </Text>
           <TouchableOpacity
-            style={styles.locateBtn}
+            style={styles.shareBig}
             onPress={() =>
               void shareMoment({
                 kind: "conquista",
@@ -266,10 +274,10 @@ export function RegionalRankingPanel({
               }).catch(() => undefined)
             }
           >
-            <Text style={styles.locateText}>📣 Convidar a galera da cidade</Text>
+            <Text style={styles.shareBigText}>📣 CONVIDAR A GALERA</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.locateBtn} onPress={carregarRanking}>
-            <Text style={styles.locateText}>Atualizar ranking</Text>
+          <TouchableOpacity style={styles.shareBig} onPress={carregarRanking}>
+            <Text style={styles.shareBigText}>Atualizar</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -280,11 +288,10 @@ export function RegionalRankingPanel({
             return (
               <View key={item.uid} style={[styles.rowCard, ehVoce && styles.rowCardMe]}>
                 <TouchableOpacity style={styles.rowLeft} onPress={() => openProfile(item)}>
-                  <Text style={styles.posText}>#{idx + 1}</Text>
+                  <Text style={styles.posText}>{idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}</Text>
                   <View style={styles.nameBox}>
                     <Text style={styles.nameText} numberOfLines={1}>{name} {ehVoce ? "(Você)" : ""}</Text>
-                    <Text style={styles.metaSub}>{item.rankTitle || getHunterRankTitle(item.nivel)} • Poder {item.poderTotal || 0}</Text>
-                    <Text style={styles.tapHint}>Toque para ver os últimos treinos ›</Text>
+                    <Text style={styles.metaSub}>{item.rankTitle || getHunterRankTitle(item.nivel)} • Poder {item.poderTotal || 0} ›</Text>
                   </View>
                 </TouchableOpacity>
                 <View style={styles.rowRight}>
@@ -320,33 +327,43 @@ export function RegionalRankingPanel({
 const styles = StyleSheet.create({
   container: { backgroundColor: "rgba(6,40,28,0.72)", borderColor: "rgba(52,211,153,0.45)", borderWidth: 1, borderRadius: 10, padding: 12, gap: 10 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.8 },
-  refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, minHeight: 48, justifyContent: "center" },
+  title: { color: "#FFFFFF", fontSize: 24, fontWeight: "800", letterSpacing: 0.8 },
+  refreshBtn: { backgroundColor: "#1F2937", borderColor: "#4B5563", borderWidth: 1, paddingHorizontal: 14, paddingVertical: 5, borderRadius: 12, minHeight: 56, justifyContent: "center" },
   disabledBtn: { opacity: 0.55 },
-  refreshText: { color: "#38BDF8", fontSize: 12, fontWeight: "700" },
-  subLabel: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
-  locateBtn: { alignSelf: "flex-start", backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7, minHeight: 48, justifyContent: "center" },
+  refreshText: { color: "#38BDF8", fontSize: 15, fontWeight: "700" },
+  subLabel: { color: "#CBD5E1", fontSize: 16, flex: 1, fontWeight: "600" },
+  locateBtn: { alignSelf: "flex-start", backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 7, minHeight: 56, justifyContent: "center" },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  locationBtn: { minHeight: 56, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: "#34D399", backgroundColor: "rgba(52,211,153,0.15)", justifyContent: "center" },
+  locationBtnText: { color: "#A7F3D0", fontSize: 15, fontWeight: "900" },
+  myPosition: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 18, borderWidth: 2, borderColor: "#22C55E", backgroundColor: "rgba(34,197,94,0.18)" },
+  myPositionPos: { color: "#FBBF24", fontSize: 34, fontWeight: "900" },
+  myPositionName: { color: "#FFFFFF", fontSize: 21, fontWeight: "900" },
+  myPositionMeta: { color: "#BBF7D0", fontSize: 15, fontWeight: "700" },
+  myPositionTrophy: { fontSize: 32 },
+  shareBig: { width: "100%", minHeight: 64, borderRadius: 18, backgroundColor: "#059669", alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
+  shareBigText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", textAlign: "center" },
   locateText: { color: "#ECFEFF", fontSize: 12, fontWeight: "800" },
   centerBox: { alignItems: "center", gap: 6, paddingVertical: 12 },
   mutedText: { color: "#9CA3AF", fontSize: 12 },
   errorText: { color: "#F87171", fontSize: 12 },
   listBox: { gap: 8, marginTop: 4 },
-  rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 8, padding: 10 },
-  rowCardMe: { borderColor: "#38BDF8", backgroundColor: "#172554" },
-  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 48 },
+  rowCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, backgroundColor: "#0F172A", borderColor: "#1F2937", borderWidth: 1, borderRadius: 16, padding: 10, minHeight: 68 },
+  rowCardMe: { borderColor: "#22C55E", borderWidth: 2, backgroundColor: "rgba(34,197,94,0.16)" },
+  rowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 56 },
   nameBox: { flex: 1, minWidth: 0 },
-  posText: { color: "#FBBF24", fontSize: 15, fontWeight: "800", width: 28 },
-  nameText: { color: "#F9FAFB", fontSize: 14, fontWeight: "700" },
-  metaSub: { color: "#9CA3AF", fontSize: 11 },
+  posText: { color: "#FBBF24", fontSize: 20, fontWeight: "900", width: 44, textAlign: "center" },
+  nameText: { color: "#F9FAFB", fontSize: 18, fontWeight: "700" },
+  metaSub: { color: "#9CA3AF", fontSize: 13 },
   rowRight: { alignItems: "flex-end", flexShrink: 0 },
-  lvlText: { color: "#38BDF8", fontSize: 13, fontWeight: "800" },
-  xpText: { color: "#34D399", fontSize: 11, fontWeight: "700" },
+  lvlText: { color: "#38BDF8", fontSize: 15, fontWeight: "800" },
+  xpText: { color: "#34D399", fontSize: 14, fontWeight: "700" },
   friendNotice: { color: "#67E8F9", fontSize: 12 },
   friendRow: { flexDirection: "row", gap: 6, marginTop: 6 },
-  friendBtn: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, marginTop: 6, minHeight: 48, justifyContent: "center" },
-  friendBtnText: { color: "#ECFEFF", fontSize: 11, fontWeight: "800" },
-  friendGhost: { paddingHorizontal: 6, paddingVertical: 6, marginTop: 6, minHeight: 48, justifyContent: "center" },
-  friendGhostText: { color: "#94A3B8", fontSize: 11, fontWeight: "700" },
+  friendBtn: { backgroundColor: "#164E63", borderColor: "#22D3EE", borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 7, marginTop: 6, minHeight: 56, justifyContent: "center" },
+  friendBtnText: { color: "#ECFEFF", fontSize: 14, fontWeight: "800" },
+  friendGhost: { paddingHorizontal: 8, paddingVertical: 6, marginTop: 6, minHeight: 56, justifyContent: "center" },
+  friendGhostText: { color: "#94A3B8", fontSize: 14, fontWeight: "700" },
   friendState: { color: "#34D399", fontSize: 11, fontWeight: "800", marginTop: 6 },
   tapHint: { color: "#6EE7B7", fontSize: 11, fontWeight: "700", marginTop: 2 },
   modalFooter: { alignItems: "flex-start" },

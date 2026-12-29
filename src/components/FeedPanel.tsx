@@ -58,6 +58,8 @@ export function FeedPanel({ uid, displayName }: Props) {
   const [confirmReportPostId, setConfirmReportPostId] = useState<string | null>(null);
   const [reportedPostIds, setReportedPostIds] = useState<string[]>([]);
   const composerRef = useRef<any>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -264,14 +266,14 @@ export function FeedPanel({ uid, displayName }: Props) {
   return (
     <View style={styles.container}>
       <View style={styles.composer}>
-        <Text style={styles.title}>📣 Feed dos caçadores</Text>
         <TextInput
           ref={composerRef}
-          style={styles.input}
+          style={[styles.input, (composerOpen || !!texto || !!foto) && styles.inputOpen]}
           placeholder="Compartilhe seu treino..."
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#94A3B8"
           value={texto}
           onChangeText={setTexto}
+          onFocus={() => setComposerOpen(true)}
           multiline
           maxLength={500}
         />
@@ -288,15 +290,17 @@ export function FeedPanel({ uid, displayName }: Props) {
             style={[styles.photoBtn, photoBusy && styles.disabled]}
             disabled={photoBusy}
             onPress={() => void handlePickPhoto()}
+            accessibilityRole="button"
+            accessibilityLabel="Adicionar foto"
           >
-            <Text style={styles.photoBtnText}>{photoBusy ? "Abrindo…" : "📷 Foto"}</Text>
+            <Text style={styles.photoBtnText}>{photoBusy ? "…" : "📷"}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.publishBtn, publishing && styles.disabled]}
             disabled={publishing}
             onPress={() => void handlePublish()}
           >
-            <Text style={styles.publishText}>{publishing ? "Publicando…" : "Publicar"}</Text>
+            <Text style={styles.publishText}>{publishing ? "Publicando…" : "＋ PUBLICAR"}</Text>
           </TouchableOpacity>
         </View>
         {!!notice && <Text style={styles.notice}>{notice}</Text>}
@@ -304,25 +308,27 @@ export function FeedPanel({ uid, displayName }: Props) {
       </View>
 
       <View style={styles.rowBetween}>
-        <Text style={styles.sectionTitle}>Publicações recentes</Text>
-        <TouchableOpacity onPress={() => void refresh()} disabled={loading}>
-          <Text style={styles.link}>{loading ? "Atualizando…" : "Atualizar"}</Text>
+        <Text style={styles.sectionTitle}>Publicações</Text>
+        <TouchableOpacity style={styles.refreshBtn} onPress={() => void refresh()} disabled={loading}>
+          <Text style={styles.link}>{loading ? "Atualizando…" : "↻ Atualizar"}</Text>
         </TouchableOpacity>
       </View>
 
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator color="#34D399" />
-          <Text style={styles.muted}>Carregando o feed…</Text>
+          <ActivityIndicator color="#34D399" size="large" />
+          <Text style={styles.muted}>Carregando…</Text>
         </View>
       ) : visiblePosts.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyTitle}>Seja o primeiro a postar seu treino! 💪</Text>
-          <Text style={styles.muted}>
-            Conte como foi o treino de hoje ou mande uma foto. Sua publicação aparece aqui para
-            todo mundo.
-          </Text>
-          <TouchableOpacity style={styles.publishBtn} onPress={() => composerRef.current?.focus()}>
+          <Text style={styles.emptyTitle}>Seja o primeiro a postar! 💪</Text>
+          <TouchableOpacity
+            style={styles.publishBtn}
+            onPress={() => {
+              setComposerOpen(true);
+              composerRef.current?.focus();
+            }}
+          >
             <Text style={styles.publishText}>✍️ Escrever meu treino</Text>
           </TouchableOpacity>
         </View>
@@ -332,6 +338,7 @@ export function FeedPanel({ uid, displayName }: Props) {
           const likes = likesByPost[post.id] ?? [];
           const liked = likes.includes(uid);
           const canDelete = post.uid === uid || master;
+          const menuOpen = openMenuId === post.id;
           return (
             <View key={post.id} style={styles.postCard}>
               <View style={styles.authorRow}>
@@ -349,6 +356,14 @@ export function FeedPanel({ uid, displayName }: Props) {
                   </Text>
                   <Text style={styles.postDate}>{relativeDay(post.createdAt)}</Text>
                 </View>
+                <TouchableOpacity
+                  style={styles.menuBtn}
+                  onPress={() => setOpenMenuId(menuOpen ? null : post.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={menuOpen ? "Fechar opções da publicação" : "Opções da publicação: denunciar ou excluir"}
+                >
+                  <Text style={styles.menuBtnText}>•••</Text>
+                </TouchableOpacity>
               </View>
               {!!post.texto && <Text style={styles.postText}>{post.texto}</Text>}
               {!!post.fotoURL && (
@@ -356,48 +371,66 @@ export function FeedPanel({ uid, displayName }: Props) {
               )}
               <View style={styles.postActions}>
                 <TouchableOpacity
-                  style={[styles.likeBtn, liked && styles.likeBtnActive]}
+                  style={[styles.actionBtn, liked && styles.likeBtnActive]}
                   disabled={likeBusyId === post.id}
                   onPress={() => void handleLike(post)}
                 >
-                  <Text style={[styles.likeText, liked && styles.likeTextActive]}>
-                    {liked ? "❤️" : "🤍"} {likes.length > 0 ? likes.length : ""} Curtir
+                  <Text style={[styles.actionText, liked && styles.likeTextActive]}>
+                    {liked ? "❤️" : "🤍"} {likes.length > 0 ? likes.length : "Curtir"}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.likeBtn}
+                  style={styles.actionBtn}
                   accessibilityLabel={openCommentsId === post.id ? "Fechar comentários" : "Abrir comentários"}
                   onPress={() => void toggleComments(post)}
                 >
-                  <Text style={styles.likeText}>
-                    💬 Comentários
-                    {commentsByPost[post.id] ? ` (${commentsByPost[post.id].length})` : ""}
-                    {openCommentsId === post.id ? " ▲" : " ▼"}
+                  <Text style={styles.actionText}>
+                    💬 {commentsByPost[post.id] ? commentsByPost[post.id].length : "Comentar"}
+                    {openCommentsId === post.id ? " ▲" : ""}
                   </Text>
                 </TouchableOpacity>
-                {post.uid !== uid &&
-                  (reportedPostIds.includes(post.id) ? (
-                    <Text style={styles.reportedText}>Denúncia enviada ✓</Text>
-                  ) : (
-                    <TouchableOpacity
-                      style={styles.textBtn}
-                      onPress={() => void handleReportPost(post)}
-                    >
-                      <Text style={styles.deleteText}>
-                        {confirmReportPostId === post.id
-                          ? "Confirmar denúncia?"
-                          : "🚨 Denunciar"}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                {canDelete && (
-                  <TouchableOpacity style={styles.textBtn} onPress={() => void handleDelete(post)}>
-                    <Text style={styles.deleteText}>
-                      {confirmDeleteId === post.id ? "Confirmar exclusão?" : "Excluir"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
               </View>
+              {menuOpen && (
+                <View style={styles.menuBox}>
+                  {post.uid !== uid &&
+                    (reportedPostIds.includes(post.id) ? (
+                      <Text style={styles.reportedText}>Denúncia enviada ✓ O master vai conferir.</Text>
+                    ) : (
+                      <>
+                        <TouchableOpacity
+                          style={styles.menuItem}
+                          onPress={() => void handleReportPost(post)}
+                        >
+                          <Text style={styles.deleteText}>
+                            {confirmReportPostId === post.id
+                              ? "Confirmar denúncia? Toque de novo"
+                              : "🚨 Denunciar publicação"}
+                          </Text>
+                        </TouchableOpacity>
+                        {confirmReportPostId === post.id && (
+                          <Text style={styles.muted}>O master recebe a denúncia e confere a publicação.</Text>
+                        )}
+                      </>
+                    ))}
+                  {canDelete && (
+                    <>
+                      <TouchableOpacity
+                        style={styles.menuItem}
+                        onPress={() => void handleDelete(post)}
+                      >
+                        <Text style={styles.deleteText}>
+                          {confirmDeleteId === post.id
+                            ? "Confirmar exclusão? Toque de novo"
+                            : "🗑️ Excluir publicação"}
+                        </Text>
+                      </TouchableOpacity>
+                      {confirmDeleteId === post.id && (
+                        <Text style={styles.muted}>Excluir apaga a publicação para todo mundo e não tem volta.</Text>
+                      )}
+                    </>
+                  )}
+                </View>
+              )}
               {openCommentsId === post.id && (
                 <View style={styles.commentsBox}>
                   {commentsLoadingId === post.id ? (
@@ -406,9 +439,7 @@ export function FeedPanel({ uid, displayName }: Props) {
                       <Text style={styles.muted}>Carregando comentários…</Text>
                     </View>
                   ) : (commentsByPost[post.id] ?? []).length === 0 ? (
-                    <Text style={styles.muted}>
-                      Nenhum comentário ainda. Seja o primeiro a incentivar! 👏
-                    </Text>
+                    <Text style={styles.muted}>Nenhum comentário ainda. Incentive! 👏</Text>
                   ) : (
                     (commentsByPost[post.id] ?? []).map((comment) => (
                       <View key={comment.id} style={styles.commentRow}>
@@ -419,6 +450,9 @@ export function FeedPanel({ uid, displayName }: Props) {
                             <Text style={styles.postDate}>• {relativeDay(comment.createdAt)}</Text>
                           </Text>
                           <Text style={styles.commentText}>{comment.texto}</Text>
+                          {confirmDeleteCommentId === comment.id && (
+                            <Text style={styles.muted}>Excluir apaga o comentário para todo mundo.</Text>
+                          )}
                         </View>
                         {(comment.uid === uid || master) && (
                           <TouchableOpacity
@@ -437,7 +471,7 @@ export function FeedPanel({ uid, displayName }: Props) {
                     <TextInput
                       style={styles.commentInput}
                       placeholder="Escreva um comentário..."
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor="#94A3B8"
                       value={commentDrafts[post.id] ?? ""}
                       onChangeText={(text) =>
                         setCommentDrafts((prev) => ({ ...prev, [post.id]: text }))
@@ -447,7 +481,7 @@ export function FeedPanel({ uid, displayName }: Props) {
                     />
                     <TouchableOpacity
                       style={[
-                        styles.publishBtn,
+                        styles.commentBtn,
                         (!commentDrafts[post.id]?.trim() || commentBusy) && styles.disabled,
                       ]}
                       disabled={!commentDrafts[post.id]?.trim() || commentBusy}
@@ -468,127 +502,57 @@ export function FeedPanel({ uid, displayName }: Props) {
 
 const styles = StyleSheet.create({
   container: { gap: 12 },
-  composer: {
-    backgroundColor: "rgba(6,40,28,0.72)",
-    borderColor: "rgba(52,211,153,0.5)",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    gap: 10,
-  },
-  title: { color: "#FFFFFF", fontSize: 19, fontWeight: "900" },
-  input: {
-    backgroundColor: "rgba(15,23,42,0.85)",
-    borderColor: "rgba(52,211,153,0.4)",
-    borderWidth: 1,
-    borderRadius: 12,
-    color: "#FFFFFF",
-    fontSize: 15,
-    lineHeight: 20,
-    padding: 12,
-    minHeight: 64,
-    textAlignVertical: "top",
-  },
+  composer: { backgroundColor: "rgba(6,40,28,0.72)", borderColor: "rgba(52,211,153,0.5)", borderWidth: 2, borderRadius: 20, padding: 14, gap: 10 },
+  input: { minHeight: 58, backgroundColor: "rgba(15,23,42,0.85)", borderColor: "rgba(52,211,153,0.4)", borderWidth: 2, borderRadius: 14, color: "#FFFFFF", fontSize: 17, lineHeight: 22, padding: 14, textAlignVertical: "top" },
+  inputOpen: { minHeight: 116 },
   previewWrap: { gap: 8 },
   preview: { width: "100%", height: 220, borderRadius: 14 },
-  removePhotoBtn: { alignSelf: "flex-start", paddingVertical: 4 },
-  removePhotoText: { color: "#FCA5A5", fontSize: 13, fontWeight: "800" },
-  composerRow: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
-  photoBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    backgroundColor: "rgba(15,23,42,0.85)",
-    borderColor: "rgba(52,211,153,0.55)",
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  photoBtnText: { color: "#A7F3D0", fontSize: 15, fontWeight: "900" },
-  publishBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    flexGrow: 1,
-    backgroundColor: "#059669",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    alignItems: "center",
-  },
-  publishText: { color: "#FFFFFF", fontSize: 15, fontWeight: "900" },
+  removePhotoBtn: { minHeight: 56, justifyContent: "center", alignSelf: "flex-start" },
+  removePhotoText: { color: "#FCA5A5", fontSize: 16, fontWeight: "900" },
+  composerRow: { flexDirection: "row", gap: 10 },
+  photoBtn: { width: 76, minHeight: 76, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(15,23,42,0.85)", borderColor: "rgba(52,211,153,0.55)", borderWidth: 2, borderRadius: 18 },
+  photoBtnText: { fontSize: 30 },
+  publishBtn: { flex: 1, minHeight: 76, justifyContent: "center", alignItems: "center", backgroundColor: "#059669", borderRadius: 18, paddingHorizontal: 16 },
+  publishText: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", textAlign: "center" },
   disabled: { opacity: 0.55 },
-  notice: { color: "#6EE7B7", fontSize: 13, fontWeight: "700" },
-  error: { color: "#FCA5A5", fontSize: 13, fontWeight: "700", lineHeight: 18 },
+  notice: { color: "#6EE7B7", fontSize: 16, fontWeight: "800" },
+  error: { color: "#FCA5A5", fontSize: 16, fontWeight: "800", lineHeight: 21 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  sectionTitle: { color: "#A7F3D0", fontSize: 15, fontWeight: "900" },
-  link: { color: "#34D399", fontSize: 13, fontWeight: "800" },
-  centerBox: { alignItems: "center", gap: 6, paddingVertical: 16 },
-  muted: { color: "#94A3B8", fontSize: 14, lineHeight: 20 },
-  postCard: {
-    backgroundColor: "rgba(15,23,42,0.78)",
-    borderColor: "rgba(52,211,153,0.35)",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 13,
-    gap: 10,
-  },
-  authorRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  avatar: { width: 44, height: 44, borderRadius: 22 },
+  sectionTitle: { color: "#A7F3D0", fontSize: 19, fontWeight: "900" },
+  refreshBtn: { minHeight: 56, justifyContent: "center", paddingHorizontal: 10 },
+  link: { color: "#34D399", fontSize: 16, fontWeight: "900" },
+  centerBox: { alignItems: "center", gap: 8, paddingVertical: 18 },
+  muted: { color: "#CBD5E1", fontSize: 15, lineHeight: 20 },
+  postCard: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(52,211,153,0.35)", borderWidth: 2, borderRadius: 20, padding: 14, gap: 12 },
+  authorRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: { width: 56, height: 56, borderRadius: 28 },
   avatarFallback: { backgroundColor: "#065F46", alignItems: "center", justifyContent: "center" },
-  avatarLetter: { color: "#ECFDF5", fontWeight: "900", fontSize: 17 },
+  avatarLetter: { color: "#ECFDF5", fontWeight: "900", fontSize: 22 },
   authorInfo: { flex: 1, minWidth: 0, gap: 1 },
-  authorName: { color: "#FFFFFF", fontSize: 15, fontWeight: "900" },
-  postDate: { color: "#94A3B8", fontSize: 12 },
-  postText: { color: "#E2E8F0", fontSize: 15, lineHeight: 21 },
-  postPhoto: { width: "100%", height: 280, borderRadius: 14 },
-  postActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 },
-  likeBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    borderColor: "rgba(52,211,153,0.45)",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-  },
+  authorName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
+  postDate: { color: "#94A3B8", fontSize: 14 },
+  menuBtn: { width: 60, minHeight: 60, alignItems: "center", justifyContent: "center", borderRadius: 16, backgroundColor: "rgba(255,255,255,0.08)" },
+  menuBtnText: { color: "#E2E8F0", fontSize: 20, fontWeight: "900" },
+  postText: { color: "#F1F5F9", fontSize: 18, lineHeight: 25 },
+  postPhoto: { width: "100%", height: 300, borderRadius: 16 },
+  postActions: { flexDirection: "row", gap: 10 },
+  actionBtn: { flex: 1, minHeight: 60, justifyContent: "center", alignItems: "center", borderColor: "rgba(52,211,153,0.45)", borderWidth: 2, borderRadius: 999, paddingHorizontal: 12 },
   likeBtnActive: { backgroundColor: "rgba(190,24,93,0.28)", borderColor: "rgba(244,114,182,0.65)" },
-  likeText: { color: "#CBD5E1", fontSize: 14, fontWeight: "800" },
+  actionText: { color: "#E2E8F0", fontSize: 18, fontWeight: "900" },
   likeTextActive: { color: "#FBCFE8" },
-  deleteText: { color: "#FCA5A5", fontSize: 13, fontWeight: "800" },
-  textBtn: { minHeight: 48, justifyContent: "center", paddingHorizontal: 6 },
-  reportedText: { color: "#6EE7B7", fontSize: 13, fontWeight: "800" },
-  emptyBox: {
-    backgroundColor: "rgba(15,23,42,0.78)",
-    borderColor: "rgba(52,211,153,0.35)",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-    alignItems: "stretch",
-  },
-  emptyTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
-  commentsBox: {
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(52,211,153,0.25)",
-    paddingTop: 10,
-  },
+  menuBox: { gap: 6, borderTopWidth: 1, borderTopColor: "rgba(52,211,153,0.25)", paddingTop: 8 },
+  menuItem: { minHeight: 60, justifyContent: "center", paddingHorizontal: 10, borderRadius: 14, backgroundColor: "rgba(127,29,29,0.25)" },
+  deleteText: { color: "#FCA5A5", fontSize: 17, fontWeight: "900" },
+  reportedText: { color: "#6EE7B7", fontSize: 16, fontWeight: "800", paddingVertical: 8 },
+  emptyBox: { backgroundColor: "rgba(15,23,42,0.78)", borderColor: "rgba(52,211,153,0.35)", borderWidth: 2, borderRadius: 20, padding: 16, gap: 12 },
+  emptyTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  commentsBox: { gap: 10, borderTopWidth: 1, borderTopColor: "rgba(52,211,153,0.25)", paddingTop: 12 },
   commentRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  commentTexts: { flex: 1, minWidth: 0, gap: 1 },
-  commentAuthor: { color: "#A7F3D0", fontSize: 13, fontWeight: "900" },
-  commentText: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 },
+  commentTexts: { flex: 1, minWidth: 0, gap: 2 },
+  commentAuthor: { color: "#A7F3D0", fontSize: 15, fontWeight: "900" },
+  commentText: { color: "#F1F5F9", fontSize: 16, lineHeight: 22 },
+  textBtn: { minHeight: 56, justifyContent: "center", paddingHorizontal: 8 },
   commentComposer: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "stretch" },
-  commentInput: {
-    flexGrow: 1,
-    flexBasis: 180,
-    minHeight: 48,
-    backgroundColor: "rgba(15,23,42,0.85)",
-    borderColor: "rgba(52,211,153,0.4)",
-    borderWidth: 1,
-    borderRadius: 12,
-    color: "#FFFFFF",
-    fontSize: 15,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
+  commentInput: { flexGrow: 1, flexBasis: 180, minHeight: 60, backgroundColor: "rgba(15,23,42,0.85)", borderColor: "rgba(52,211,153,0.4)", borderWidth: 2, borderRadius: 14, color: "#FFFFFF", fontSize: 16, paddingHorizontal: 14, paddingVertical: 12 },
+  commentBtn: { minHeight: 60, justifyContent: "center", alignItems: "center", backgroundColor: "#059669", borderRadius: 14, paddingHorizontal: 18 },
 });

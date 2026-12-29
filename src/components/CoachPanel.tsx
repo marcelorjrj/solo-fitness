@@ -163,7 +163,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
   const [role, setRole] = useState<GuildRole | null>(null);
   const [legacyCoach, setLegacyCoach] = useState(false);
   const [myPrescriptions, setMyPrescriptions] = useState<PrescribedWorkout[]>([]);
-  const [openSection, setOpenSection] = useState<"prescrever" | "avaliar" | "historico" | "minhas">("prescrever");
+  const [openSection, setOpenSection] = useState<"prescrever" | "avaliar" | "historico" | "modelos" | "aderencia" | "minhas">("prescrever");
   const master = isMasterEmail(auth.currentUser?.email);
   const [hunters, setHunters] = useState<GuildHunter[]>([]);
   const [prescriptions, setPrescriptions] = useState<HunterPrescriptionItem[]>([]);
@@ -601,14 +601,14 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.muted}>Visão do professor e do caçador nesta guilda.</Text>
+        <Text style={styles.cardTitle}>🎓 Professor</Text>
         <TouchableOpacity style={styles.secondaryButton} onPress={() => void refresh()} disabled={saving}>
           <Text style={styles.buttonText}>Atualizar</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>SEU PAPEL</Text>
+        
         <Text style={styles.body}>
           {master
             ? "Master — acesso total a todas as guildas."
@@ -620,13 +620,12 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
         </Text>
         {guildKind === "comunidade" && (
           <Text style={styles.muted}>
-            👥 Esta é uma guilda da comunidade (grupo sem CNPJ): vale para desafio, ranking e
-            social. Prescrever treino é só em academia verificada, com professor liberado.
+            👥 Grupo sem CNPJ: desafio e social. Prescrever é só em academia verificada, com professor liberado.
           </Text>
         )}
         {!enabled && legacyCoach && (
           <Text style={styles.muted}>
-            Você tinha o papel de professor antigo ativado por conta própria. Na hierarquia nova, quem concede é o dono da academia ou o master.
+            Professor agora é liberado pelo dono da academia ou pelo master.
           </Text>
         )}
       </View>
@@ -635,10 +634,12 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
         <View style={styles.sectionRow}>
           {(
             [
-              { key: "prescrever", label: "Prescrever" },
-              { key: "avaliar", label: `Avaliar (${pendingReviews.length})` },
-              { key: "historico", label: "Histórico" },
-              { key: "minhas", label: "Minhas séries" },
+              { key: "prescrever", label: "✏️ Prescrever" },
+              { key: "avaliar", label: `✅ Avaliar (${pendingReviews.length})` },
+              { key: "aderencia", label: "👀 Aderência" },
+              { key: "modelos", label: `📋 Modelos (${templates.length})` },
+              { key: "historico", label: "🕘 Histórico" },
+              { key: "minhas", label: "🏋️ Minhas séries" },
             ] as const
           ).map((section) => (
             <TouchableOpacity
@@ -655,10 +656,18 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
         </View>
       )}
 
+      {enabled && membership && (
+        <View style={[styles.selectedBanner, selectedHunter && styles.selectedBannerOn]}>
+          <Text style={styles.selectedBannerText}>
+            {selectedHunter ? `🎯 Aluno: ${selectedHunter.name}` : "🎯 Escolha um aluno em Prescrever"}
+          </Text>
+        </View>
+      )}
+
       {enabled && membership && openSection === "prescrever" && (
         <>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>ALUNOS DA GUILDA • {hunters.length}</Text>
+            <Text style={styles.cardTitle}>👥 ALUNOS • {hunters.length}</Text>
             {hunters.length ? (
               hunters
                 .filter((hunter) => hunter.uid !== uid)
@@ -669,7 +678,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
                     onPress={() => setSelectedHunter(hunter)}
                   >
                     <Text style={styles.body}>{hunter.name} • {hunter.rankTitle} • Nv. {hunter.level}</Text>
-                    <Text style={styles.muted}>{selectedHunter?.uid === hunter.uid ? "Selecionado" : "Toque para prescrever"}</Text>
+                    <Text style={styles.muted}>{selectedHunter?.uid === hunter.uid ? "🎯 Aluno escolhido" : "Toque para escolher ›"}</Text>
                   </TouchableOpacity>
                 ))
             ) : (
@@ -678,49 +687,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>👀 ADERÊNCIA DOS ALUNOS</Text>
-            <Text style={styles.muted}>
-              Quem treinou nesta semana e quem sumiu há 7 dias ou mais (pela última atividade
-              registrada no app).
-            </Text>
-            {hunters.filter((hunter) => hunter.uid !== uid).length === 0 ? (
-              <Text style={styles.muted}>
-                Nenhum aluno na guilda ainda. Convide a turma com o cartaz da guilda!
-              </Text>
-            ) : (
-              [...hunters]
-                .filter((hunter) => hunter.uid !== uid)
-                .sort(
-                  (a, b) =>
-                    (lastActivityByUid[a.uid] ?? 0) - (lastActivityByUid[b.uid] ?? 0)
-                )
-                .map((hunter) => {
-                  const lastAt = lastActivityByUid[hunter.uid] ?? null;
-                  const sumiu = !lastAt || Date.now() - lastAt >= 7 * 86_400_000;
-                  return (
-                    <TouchableOpacity
-                      key={hunter.uid}
-                      style={styles.hunterRow}
-                      onPress={() => setSelectedHunter(hunter)}
-                    >
-                      <Text style={styles.body}>
-                        {sumiu ? "😴" : "🔥"} {hunter.name}
-                      </Text>
-                      <Text style={sumiu ? styles.adherenceGone : styles.adherenceOk}>
-                        {lastAt
-                          ? sumiu
-                            ? `Sumiu — último treino ${relativeDay(lastAt)}. Toque para prescrever e chamar de volta!`
-                            : `Treinou esta semana (${relativeDay(lastAt)}) ✓`
-                          : "Sem treino registrado ainda. Toque para prescrever a primeira série!"}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })
-            )}
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>MONTAR SÉRIE PRESCRITA</Text>
+            <Text style={styles.cardTitle}>✏️ SÉRIE{selectedHunter ? ` PARA ${selectedHunter.name.toUpperCase()}` : ""}</Text>
             <TextInput style={styles.input} placeholder="Título da série" placeholderTextColor="#64748B" value={title} onChangeText={setTitle} />
             <TextInput style={styles.input} placeholder="Objetivo/orientação geral" placeholderTextColor="#64748B" value={objective} onChangeText={setObjective} />
             <Text style={styles.label}>CONTEXTO</Text>
@@ -776,96 +743,22 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
               <View key={item.exercise.id} style={styles.hunterRow}>
                 <Text style={styles.body}>{item.exercise.nome} • {item.sets} séries • {item.durationSeconds ? `${item.durationSeconds}s` : `${item.reps} reps`}</Text>
                 <Text style={styles.muted}>{item.load || "Sem carga"}{item.coachingNote ? ` • ${item.coachingNote}` : ""}</Text>
-                <TouchableOpacity onPress={() => setDraftExercises((current) => current.filter((entry) => entry.exercise.id !== item.exercise.id))}>
+                <TouchableOpacity style={styles.linkBtn} onPress={() => setDraftExercises((current) => current.filter((entry) => entry.exercise.id !== item.exercise.id))}>
                   <Text style={styles.link}>Remover</Text>
                 </TouchableOpacity>
               </View>
             ))}
             <TouchableOpacity style={[styles.primaryButton, saving && styles.disabled]} onPress={() => void sendPrescription()} disabled={saving}>
-              <Text style={styles.primaryText}>{saving ? "ENVIANDO…" : "ENVIAR PRESCRIÇÃO"}</Text>
+              <Text style={styles.primaryText}>{saving ? "ENVIANDO…" : selectedHunter ? `ENVIAR PARA ${selectedHunter.name.toUpperCase()}` : "ESCOLHA UM ALUNO ACIMA"}</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>📋 MODELOS DE SÉRIE • {templates.length}</Text>
-            <Text style={styles.muted}>
-              Salve a série que você montou acima como modelo e aplique em outros alunos sem
-              montar tudo de novo.
-            </Text>
-            <TouchableOpacity
-              style={[styles.secondaryButton, (saving || !title.trim() || draftExercises.length === 0) && styles.disabled]}
-              disabled={saving || !title.trim() || draftExercises.length === 0}
-              onPress={() => void handleSaveTemplate()}
-            >
-              <Text style={styles.buttonText}>
-                {title.trim() && draftExercises.length
-                  ? `💾 Salvar "${title.trim()}" como modelo`
-                  : "💾 Salvar série atual como modelo (monte a série acima)"}
-              </Text>
-            </TouchableOpacity>
-            {templates.length ? (
-              templates.map((template) => (
-                <View key={template.id} style={styles.hunterRow}>
-                  <Text style={styles.body}>{template.nome}</Text>
-                  <Text style={styles.muted}>
-                    {template.exercicios.length} exercícios
-                    {template.objetivo ? ` • ${template.objetivo}` : ""}
-                  </Text>
-                  <View style={styles.row}>
-                    <TouchableOpacity
-                      style={styles.secondaryButton}
-                      disabled={saving}
-                      onPress={() => applyTemplate(template)}
-                    >
-                      <Text style={styles.buttonText}>
-                        {selectedHunter ? `Aplicar para ${selectedHunter.name}` : "Aplicar modelo"}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.secondaryButton}
-                      disabled={saving}
-                      onPress={() => void handleDeleteTemplate(template)}
-                    >
-                      <Text style={styles.buttonText}>
-                        {confirmDeleteTemplateId === template.id ? "Confirmar exclusão?" : "Excluir"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.muted}>
-                Nenhum modelo salvo ainda. Monte uma série acima e toque em salvar como modelo.
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>SÉRIES QUE VOCÊ PRESCREVEU • {myPrescriptions.length}</Text>
-            {myPrescriptions.length ? (
-              myPrescriptions.map((workout) => (
-                <View key={workout.id} style={styles.hunterRow}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.body}>{workout.title}</Text>
-                    <TouchableOpacity disabled={saving} onPress={() => void handleDeletePrescription(workout)}>
-                      <Text style={styles.link}>Excluir</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={styles.muted}>
-                    Para {workout.hunterName} • {workout.exercises.length} exercícios • {new Date(workout.createdAt).toLocaleDateString()}
-                  </Text>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.muted}>Você ainda não prescreveu nenhuma série.</Text>
-            )}
-          </View>
         </>
       )}
 
       {enabled && membership && openSection === "avaliar" && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>FILA DE AVALIAÇÃO • {pendingReviews.length}</Text>
+            <Text style={styles.cardTitle}>✅ AVALIAR • {pendingReviews.length}</Text>
             {lastCoachReview && (
               <View style={styles.reviewSummaryBox}>
                 <Text style={styles.body}>
@@ -949,7 +842,125 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
           </View>
       )}
 
+      {enabled && membership && openSection === "aderencia" && (
+        <>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>👀 ADERÊNCIA DOS ALUNOS</Text>
+            {hunters.filter((hunter) => hunter.uid !== uid).length === 0 ? (
+              <Text style={styles.muted}>
+                Nenhum aluno ainda. Convide com o cartaz da guilda!
+              </Text>
+            ) : (
+              [...hunters]
+                .filter((hunter) => hunter.uid !== uid)
+                .sort(
+                  (a, b) =>
+                    (lastActivityByUid[a.uid] ?? 0) - (lastActivityByUid[b.uid] ?? 0)
+                )
+                .map((hunter) => {
+                  const lastAt = lastActivityByUid[hunter.uid] ?? null;
+                  const sumiu = !lastAt || Date.now() - lastAt >= 7 * 86_400_000;
+                  return (
+                    <TouchableOpacity
+                      key={hunter.uid}
+                      style={styles.hunterRow}
+                      onPress={() => setSelectedHunter(hunter)}
+                    >
+                      <Text style={styles.body}>
+                        {sumiu ? "😴" : "🔥"} {hunter.name}
+                      </Text>
+                      <Text style={sumiu ? styles.adherenceGone : styles.adherenceOk}>
+                        {lastAt
+                          ? sumiu
+                            ? `😴 Sumiu há ${relativeDay(lastAt)} — toque para prescrever`
+                            : `Treinou esta semana (${relativeDay(lastAt)}) ✓`
+                          : "Sem treino ainda — toque para prescrever"}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+            )}
+          </View>
+
+        </>
+      )}
+
+      {enabled && membership && openSection === "modelos" && (
+        <>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>📋 MODELOS DE SÉRIE • {templates.length}</Text>
+            <Text style={styles.muted}>Monte em Prescrever, salve aqui e aplique em outro aluno.</Text>
+            <TouchableOpacity
+              style={[styles.secondaryButton, (saving || !title.trim() || draftExercises.length === 0) && styles.disabled]}
+              disabled={saving || !title.trim() || draftExercises.length === 0}
+              onPress={() => void handleSaveTemplate()}
+            >
+              <Text style={styles.buttonText}>
+                {title.trim() && draftExercises.length
+                  ? `💾 Salvar "${title.trim()}" como modelo`
+                  : "💾 Salvar série atual (monte em Prescrever)"}
+              </Text>
+            </TouchableOpacity>
+            {templates.length ? (
+              templates.map((template) => (
+                <View key={template.id} style={styles.hunterRow}>
+                  <Text style={styles.body}>{template.nome}</Text>
+                  <Text style={styles.muted}>
+                    {template.exercicios.length} exercícios
+                    {template.objetivo ? ` • ${template.objetivo}` : ""}
+                  </Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity
+                      style={styles.secondaryButton}
+                      disabled={saving}
+                      onPress={() => applyTemplate(template)}
+                    >
+                      <Text style={styles.buttonText}>
+                        {selectedHunter ? `Aplicar para ${selectedHunter.name}` : "Aplicar modelo"}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.secondaryButton}
+                      disabled={saving}
+                      onPress={() => void handleDeleteTemplate(template)}
+                    >
+                      <Text style={styles.buttonText}>
+                        {confirmDeleteTemplateId === template.id ? "Confirmar exclusão?" : "Excluir"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>Nenhum modelo ainda. Monte uma série em Prescrever e salve.</Text>
+            )}
+          </View>
+
+        </>
+      )}
+
       {enabled && membership && openSection === "historico" && (
+        <>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>SÉRIES QUE VOCÊ PRESCREVEU • {myPrescriptions.length}</Text>
+            {myPrescriptions.length ? (
+              myPrescriptions.map((workout) => (
+                <View key={workout.id} style={styles.hunterRow}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.body}>{workout.title}</Text>
+                    <TouchableOpacity style={styles.linkBtn} disabled={saving} onPress={() => void handleDeletePrescription(workout)}>
+                      <Text style={styles.link}>Excluir</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.muted}>
+                    Para {workout.hunterName} • {workout.exercises.length} exercícios • {new Date(workout.createdAt).toLocaleDateString()}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>Você ainda não prescreveu nenhuma série.</Text>
+            )}
+          </View>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>AVALIAÇÕES REALIZADAS • {evaluatedReviews.length}</Text>
             {evaluatedReviews.length ? (
@@ -982,11 +993,12 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
               <Text style={styles.muted}>Nenhuma avaliação registrada ainda.</Text>
             )}
           </View>
+        </>
       )}
 
       {(!enabled || openSection === "minhas") && (
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>MINHAS SÉRIES PRESCRITAS</Text>
+        <Text style={styles.cardTitle}>🏋️ MINHAS SÉRIES</Text>
         {prescriptions.length ? (
           prescriptions.map(({ workout, execution, review, effectiveStatus }) => {
             const isEditable = effectiveStatus === "assigned" || effectiveStatus === "in_progress";
@@ -1281,7 +1293,7 @@ export function CoachPanel({ uid, displayName, onSyncPrescriptions, onViewInvent
       {error && (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity onPress={() => setError(null)}>
+          <TouchableOpacity style={styles.linkBtn} onPress={() => setError(null)}>
             <Text style={styles.link}>Fechar</Text>
           </TouchableOpacity>
         </View>
@@ -1298,29 +1310,32 @@ const styles = StyleSheet.create({
   kicker: { color: "#22D3EE", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
   title: { color: "#F8FAFC", fontSize: 22, fontWeight: "900" },
   card: { gap: 10, padding: 14, backgroundColor: "#0B1728", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10 },
-  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
-  body: { color: "#E2E8F0", fontSize: 14 },
-  muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 },
+  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1, fontSize: 17 },
+  selectedBanner: { minHeight: 56, justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: "#475569", backgroundColor: "#0F172A" },
+  selectedBannerOn: { borderColor: "#22C55E", backgroundColor: "rgba(34,197,94,0.16)" },
+  selectedBannerText: { color: "#F8FAFC", fontSize: 18, fontWeight: "900" },
+  body: { color: "#E2E8F0", fontSize: 17, fontWeight: "700" },
+  muted: { color: "#A8B8CC", fontSize: 14, lineHeight: 19 },
   label: { color: "#CBD5E1", fontSize: 11, fontWeight: "800", marginTop: 4 },
-  input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
+  input: { color: "#F8FAFC", fontSize: 16, backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10, padding: 12, minHeight: 56 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 },
   smallInput: { flex: 1, minWidth: 75 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 14, borderWidth: 1, borderColor: "#334155", backgroundColor: "#101D30" },
+  chip: { minHeight: 56, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, borderWidth: 1, borderColor: "#334155", backgroundColor: "#101D30" },
   chipActive: { borderColor: "#22D3EE", backgroundColor: "rgba(34,211,238,0.2)" },
-  chipText: { color: "#E2E8F0", fontSize: 11 },
-  exerciseChip: { padding: 8, borderRadius: 8, borderWidth: 1, borderColor: "#334155", backgroundColor: "#101D30" },
+  chipText: { color: "#E2E8F0", fontSize: 14, fontWeight: "700" },
+  exerciseChip: { minHeight: 56, justifyContent: "center", padding: 10, borderRadius: 8, borderWidth: 1, borderColor: "#334155", backgroundColor: "#101D30" },
   exerciseEditor: { gap: 8, padding: 10, backgroundColor: "#101D30", borderRadius: 8 },
-  hunterRow: { gap: 5, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: "#1E293B" },
+  hunterRow: { gap: 5, paddingVertical: 10, minHeight: 64, justifyContent: "center", borderBottomWidth: 1, borderBottomColor: "#1E293B" },
   selected: { borderColor: "#22D3EE", borderWidth: 1, borderRadius: 6, paddingHorizontal: 8 },
-  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, flexGrow: 1, minHeight: 48 },
-  primaryText: { color: "#06101B", fontSize: 12, fontWeight: "900" },
-  secondaryButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 10, borderRadius: 7, alignItems: "center", justifyContent: "center", minHeight: 48 },
-  approveButton: { backgroundColor: "#34D399", padding: 11, borderRadius: 7, flexGrow: 1, alignItems: "center" },
-  adjustButton: { borderWidth: 1, borderColor: "#F59E0B", padding: 11, borderRadius: 7, alignItems: "center" },
+  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, flexGrow: 1, minHeight: 56 },
+  primaryText: { color: "#06101B", fontSize: 16, fontWeight: "900" },
+  secondaryButton: { borderWidth: 1, borderColor: "#22D3EE", padding: 10, borderRadius: 7, alignItems: "center", justifyContent: "center", minHeight: 56 },
+  approveButton: { backgroundColor: "#34D399", minHeight: 60, justifyContent: "center", padding: 11, borderRadius: 7, flexGrow: 1, alignItems: "center" },
+  adjustButton: { borderWidth: 1, borderColor: "#F59E0B", minHeight: 60, justifyContent: "center", padding: 11, borderRadius: 7, alignItems: "center" },
   adjustText: { color: "#FDE68A", fontSize: 12, fontWeight: "900" },
-  buttonText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
+  buttonText: { color: "#E2E8F0", fontWeight: "900", fontSize: 15 },
   disabled: { opacity: 0.5 },
   workoutCard: { gap: 10, padding: 11, backgroundColor: "#101D30", borderRadius: 8 },
   workoutTitle: { color: "#F8FAFC", fontWeight: "900", fontSize: 17 },
@@ -1345,18 +1360,19 @@ const styles = StyleSheet.create({
   evalApprovedBox: { backgroundColor: "rgba(16,185,129,0.12)", borderColor: "#34D399" },
   evalAdjustBox: { gap: 6, padding: 10, borderRadius: 8, borderWidth: 1, backgroundColor: "rgba(245,158,11,0.12)", borderColor: "#F59E0B" },
   rewardSummary: { color: "#34D399", fontSize: 13, fontWeight: "800" },
-  link: { color: "#38BDF8", fontWeight: "800" },
+  link: { color: "#38BDF8", fontWeight: "900", fontSize: 15 },
+  linkBtn: { minHeight: 56, justifyContent: "center", paddingHorizontal: 8 },
   notice: { color: "#67E8F9", padding: 10, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
   errorBox: { gap: 7, padding: 10, backgroundColor: "rgba(248,113,113,0.12)", borderWidth: 1, borderColor: "#F87171", borderRadius: 6 },
   errorText: { color: "#FCA5A5" },
   reviewNotice: { color: "#FDE68A", fontSize: 12, lineHeight: 18 },
-  replaceToggle: { borderWidth: 1, borderColor: "#64748B", backgroundColor: "#0F172A", padding: 10, borderRadius: 7 },
+  replaceToggle: { borderWidth: 1, borderColor: "#64748B", backgroundColor: "#0F172A", padding: 12, borderRadius: 10, minHeight: 56, justifyContent: "center" },
   replaceToggleActive: { borderColor: "#22D3EE", backgroundColor: "rgba(34,211,238,0.16)" },
   replaceToggleText: { color: "#E2E8F0", fontWeight: "800", fontSize: 12 },
   sectionRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  sectionBtn: { flexGrow: 1, paddingHorizontal: 10, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" },
+  sectionBtn: { flexGrow: 1, flexBasis: "30%", minHeight: 60, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 9, borderWidth: 1, borderColor: "#334155", borderRadius: 8, backgroundColor: "#0F172A", alignItems: "center" },
   sectionBtnActive: { backgroundColor: "#164E63", borderColor: "#22D3EE" },
-  sectionBtnText: { color: "#CBD5E1", fontSize: 12, fontWeight: "800" },
+  sectionBtnText: { color: "#CBD5E1", fontSize: 15, fontWeight: "800" },
   sectionBtnTextActive: { color: "#ECFEFF" },
   replaceNotice: { color: "#FDE68A", fontSize: 12, lineHeight: 18 },
   adherenceOk: { color: "#34D399", fontSize: 12, fontWeight: "700", lineHeight: 17 },

@@ -87,6 +87,11 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   const [premiumGrants, setPremiumGrants] = useState<PremiumGrant[]>([]);
   // Confirmação em dois toques: guarda `${uid}:${ação}` aguardando o 2º toque.
   const [confirmPremium, setConfirmPremium] = useState<string | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
+  const [showMaster, setShowMaster] = useState(false);
+  const [showBlocked, setShowBlocked] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -221,10 +226,16 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>MEU PERFIL {master ? "• MASTER" : ""}</Text>
-        <Text style={styles.muted}>
-          {regiao} • Nível {nivel}.
-        </Text>
+        <TouchableOpacity style={styles.collapseHead} onPress={() => setShowProfile((v) => !v)}>
+          {!!myPhoto.trim() && <Image source={{ uri: myPhoto.trim() }} style={styles.avatarSmall} />}
+          <View style={styles.personInfo}>
+            <Text style={styles.profileName} numberOfLines={1}>{myName || displayName}{master ? " • MASTER" : ""}</Text>
+            <Text style={styles.muted}>📍 {regiao} • Nv. {nivel}</Text>
+          </View>
+          <Text style={styles.collapseChevron}>{showProfile ? "▾" : "✏️ ▸"}</Text>
+        </TouchableOpacity>
+        {showProfile && (
+        <>
         <Text style={styles.body}>Nome de usuário</Text>
         {myName.includes("@") ? (
           <Text style={styles.muted}>Seu nome ainda é o seu e-mail. Escolha um nome de caçador para aparecer no ranking, no feed e na guilda.</Text>
@@ -234,7 +245,6 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           <Text style={styles.primaryText}>Salvar nome</Text>
         </TouchableOpacity>
         <Text style={styles.body}>Foto de perfil</Text>
-        {!!myPhoto.trim() && <Image source={{ uri: myPhoto.trim() }} style={styles.avatar} />}
         <TouchableOpacity
           style={[styles.smallButton, saving && styles.disabled]}
           disabled={saving}
@@ -253,13 +263,62 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
         >
           <Text style={styles.smallButtonText}>📷 Enviar foto do aparelho</Text>
         </TouchableOpacity>
+        </>
+        )}
       </View>
 
+      {master && (
+        <TouchableOpacity style={styles.masterHead} onPress={() => setShowMaster((v) => !v)}>
+          <Text style={styles.masterHeadText}>🚨 Master • Denúncias ({reports.length})</Text>
+          <Text style={styles.collapseChevron}>{showMaster ? "▾" : "▸"}</Text>
+        </TouchableOpacity>
+      )}
+      {master && showMaster && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>🚨 DENÚNCIAS • {reports.length}</Text>
+          <Text style={styles.muted}>Só você (master) vê. Verificações de academia/professor: aba Guilda.</Text>
+          {reports.length ? (
+            reports.map((report) => {
+              const reported = profiles.find((person) => person.uid === report.reportedUid);
+              const reporter = profiles.find((person) => person.uid === report.uid);
+              return (
+                <View key={report.id} style={styles.rowBetween}>
+                  <View style={styles.personInfo}>
+                    <Text style={styles.body}>
+                      {reported?.displayName ?? report.reportedUid} denunciado por {reporter?.displayName ?? report.uid}
+                    </Text>
+                    <Text style={styles.muted}>
+                      {new Date(report.createdAt).toLocaleString()} • {report.reason}
+                    </Text>
+                    {report.photoURL && <Image source={{ uri: report.photoURL }} style={styles.reportPhoto} />}
+                    {report.evidenceMessages.length > 0 && (
+                      <Text style={styles.muted}>Conversa anexada:{"\n"}{report.evidenceMessages.join("\n")}</Text>
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    style={styles.smallButton}
+                    disabled={saving}
+                    onPress={() => void run(() => deleteReport(report.id), "Denúncia marcada como resolvida.")}
+                  >
+                    <Text style={styles.smallButtonText}>Resolver</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })
+          ) : (
+            <Text style={styles.muted}>Nenhuma denúncia por aqui. 🎉</Text>
+          )}
+        </View>
+      )}
+
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>🎁 CONVIDE E GANHE XP</Text>
-        <Text style={styles.muted}>
-          Seu código: <Text style={styles.body}>{inviteCodeFor(uid)}</Text> — quem entrar com ele ganha +100 XP, e você ganha +100 XP por cada amigo que entrar.
-        </Text>
+        <TouchableOpacity style={styles.collapseHead} onPress={() => setShowInvite((v) => !v)}>
+          <Text style={styles.collapseTitle}>🎁 Convite +100 XP{referrals.some((e) => !e.claimedByInviter) ? ` • 🎉 ${referrals.filter((e) => !e.claimedByInviter).length} para coletar` : ""}</Text>
+          <Text style={styles.collapseChevron}>{showInvite ? "▾" : "••• ▸"}</Text>
+        </TouchableOpacity>
+        {showInvite && (
+        <>
+        <Text style={styles.muted}>Código: <Text style={styles.body}>{inviteCodeFor(uid)}</Text> • +100 XP para os dois</Text>
         <TouchableOpacity
           style={styles.primaryButton}
           disabled={saving}
@@ -296,7 +355,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             </TouchableOpacity>
           </View>
         ))}
-        <Text style={styles.muted}>Recebeu um convite? Digite o código (uma vez por conta):</Text>
+        <Text style={styles.muted}>Código recebido (1 vez por conta):</Text>
         <View style={styles.row}>
           <TextInput
             style={[styles.input, styles.messageInput]}
@@ -321,22 +380,21 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             <Text style={styles.smallButtonText}>Usar código</Text>
           </TouchableOpacity>
         </View>
+        </>
+        )}
       </View>
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
-          <Text style={styles.cardTitle}>PESSOAS • {others.length}</Text>
-          <TouchableOpacity onPress={() => void refresh()}>
+          <Text style={styles.cardTitle}>👥 PESSOAS • {others.length}</Text>
+          <TouchableOpacity style={styles.refreshBtn} onPress={() => void refresh()}>
             <Text style={styles.link}>Atualizar</Text>
           </TouchableOpacity>
         </View>
         {others.length > 0 &&
           !connections.some((link) => link.status === "accepted") && (
             <View style={{ gap: 8 }}>
-              <Text style={styles.muted}>
-                Você ainda não tem amigos no app. Toque em "Adicionar" em alguém abaixo ou convide
-                um amigo de verdade para treinar junto! 🤝
-              </Text>
+              <Text style={styles.muted}>Sem amigos ainda: toque em Adicionar ou convide. 🤝</Text>
               <TouchableOpacity
                 style={styles.primaryButton}
                 disabled={saving}
@@ -417,9 +475,9 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                       <Text style={styles.smallButtonText}>Aceitar</Text>
                     </TouchableOpacity>
                   )}
-                  {link && (
-                    <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => void run(() => removeConnection(link.pairId), "Conexão removida.")}>
-                      <Text style={styles.ghostText}>{link.status === "accepted" ? "Desfazer" : receivedRequest ? "Recusar" : "Cancelar"}</Text>
+                  {link && receivedRequest && (
+                    <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => void run(() => removeConnection(link.pairId), "Pedido recusado.")}>
+                      <Text style={styles.ghostText}>Recusar</Text>
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity style={styles.smallButton} onPress={() => setChatWith(chatWith?.uid === person.uid ? null : person)}>
@@ -429,10 +487,15 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
                     style={styles.ghostButton}
                     onPress={() => setExpandedPersonUid(expandedPersonUid === person.uid ? null : person.uid)}
                   >
-                    <Text style={styles.ghostText}>{expandedPersonUid === person.uid ? "▲ Menos" : "••• Mais"}</Text>
+                    <Text style={styles.ghostText}>{expandedPersonUid === person.uid ? "▲" : "•••"}</Text>
                   </TouchableOpacity>
                   {expandedPersonUid === person.uid && (
                     <>
+                  {link && !receivedRequest && (
+                    <TouchableOpacity style={styles.ghostButton} disabled={saving} onPress={() => void run(() => removeConnection(link.pairId), "Conexão removida.")}>
+                      <Text style={styles.ghostText}>{link.status === "accepted" ? "Desfazer amizade" : "Cancelar pedido"}</Text>
+                    </TouchableOpacity>
+                  )}
                   <TouchableOpacity
                     style={styles.smallButton}
                     disabled={saving}
@@ -579,10 +642,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
           })
         ) : (
           <View style={{ gap: 8 }}>
-            <Text style={styles.muted}>
-              Ninguém mais por aqui ainda. Convide um amigo para ser o primeiro — vocês dois
-              ganham +100 XP!
-            </Text>
+            <Text style={styles.muted}>Ninguém por aqui ainda. Convide o primeiro amigo: +100 XP para os dois!</Text>
             <TouchableOpacity
               style={styles.primaryButton}
               disabled={saving}
@@ -763,47 +823,13 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
         </View>
       )}
 
-      {master && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>🚨 DENÚNCIAS RECEBIDAS • {reports.length}</Text>
-          <Text style={styles.muted}>Só você, como master, vê esta lista.</Text>
-          {reports.length ? (
-            reports.map((report) => {
-              const reported = profiles.find((person) => person.uid === report.reportedUid);
-              const reporter = profiles.find((person) => person.uid === report.uid);
-              return (
-                <View key={report.id} style={styles.rowBetween}>
-                  <View style={styles.personInfo}>
-                    <Text style={styles.body}>
-                      {reported?.displayName ?? report.reportedUid} denunciado por {reporter?.displayName ?? report.uid}
-                    </Text>
-                    <Text style={styles.muted}>
-                      {new Date(report.createdAt).toLocaleString()} • {report.reason}
-                    </Text>
-                    {report.photoURL && <Image source={{ uri: report.photoURL }} style={styles.reportPhoto} />}
-                    {report.evidenceMessages.length > 0 && (
-                      <Text style={styles.muted}>Conversa anexada:{"\n"}{report.evidenceMessages.join("\n")}</Text>
-                    )}
-                  </View>
-                  <TouchableOpacity
-                    style={styles.smallButton}
-                    disabled={saving}
-                    onPress={() => void run(() => deleteReport(report.id), "Denúncia marcada como resolvida.")}
-                  >
-                    <Text style={styles.smallButtonText}>Resolver</Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })
-          ) : (
-            <Text style={styles.muted}>Nenhuma denúncia por aqui. 🎉</Text>
-          )}
-        </View>
-      )}
-
       {blockedPeople.length > 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>BLOQUEADOS • {blockedPeople.length}</Text>
+          <TouchableOpacity style={styles.collapseHead} onPress={() => setShowBlocked((v) => !v)}>
+            <Text style={styles.collapseTitle}>🚫 Bloqueados • {blockedPeople.length}</Text>
+            <Text style={styles.collapseChevron}>{showBlocked ? "▾" : "▸"}</Text>
+          </TouchableOpacity>
+          {showBlocked && (<>
           {blockedPeople.map((person) => (
             <View key={person.uid} style={styles.rowBetween}>
               <Text style={styles.body} numberOfLines={1}>{person.displayName}</Text>
@@ -816,10 +842,16 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
               </TouchableOpacity>
             </View>
           ))}
+          </>)}
         </View>
       )}
 
       <View style={styles.card}>
+        <TouchableOpacity style={styles.collapseHead} onPress={() => setShowAccount((v) => !v)}>
+          <Text style={styles.collapseTitle}>••• Conta</Text>
+          <Text style={styles.collapseChevron}>{showAccount ? "▾" : "▸"}</Text>
+        </TouchableOpacity>
+        {showAccount && (<>
         <Text style={styles.cardTitle}>EXCLUIR MINHA CONTA</Text>
         <Text style={styles.muted}>Apaga seu perfil, ranking, vínculos de guilda e seu login. Não tem volta.</Text>
         {confirmDelete ? (
@@ -836,6 +868,7 @@ export function PeoplePanel({ uid, displayName, regiao, nivel, moedas, onReward,
             <Text style={styles.dangerOutlineText}>Excluir minha conta</Text>
           </TouchableOpacity>
         )}
+        </>)}
       </View>
 
       {notice && <Text style={styles.notice}>{notice}</Text>}
@@ -848,37 +881,44 @@ const styles = StyleSheet.create({
   container: { gap: 12, paddingBottom: 24 },
   center: { padding: 24, alignItems: "center", gap: 12 },
   card: { gap: 10, padding: 14, backgroundColor: "rgba(6,50,36,0.55)", borderWidth: 1, borderColor: "rgba(52,211,153,0.45)", borderRadius: 16 },
-  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1 },
-  body: { color: "#E2E8F0", fontSize: 14 },
-  muted: { color: "#94A3B8", fontSize: 12, lineHeight: 18 },
-  input: { color: "#F8FAFC", backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 6, padding: 10 },
-  messageInput: { flex: 1, minHeight: 44 },
+  cardTitle: { color: "#22D3EE", fontWeight: "900", letterSpacing: 1, fontSize: 17 },
+  collapseHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56 },
+  collapseTitle: { color: "#F8FAFC", fontWeight: "900", fontSize: 18, flex: 1 },
+  collapseChevron: { color: "#67E8F9", fontWeight: "900", fontSize: 18 },
+  profileName: { color: "#F8FAFC", fontWeight: "900", fontSize: 20 },
+  masterHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 64, paddingHorizontal: 14, borderRadius: 16, borderWidth: 2, borderColor: "#F59E0B", backgroundColor: "rgba(245,158,11,0.16)" },
+  masterHeadText: { color: "#FDE68A", fontWeight: "900", fontSize: 18, flex: 1 },
+  body: { color: "#E2E8F0", fontSize: 17, fontWeight: "700" },
+  muted: { color: "#A8B8CC", fontSize: 14, lineHeight: 19 },
+  input: { color: "#F8FAFC", fontSize: 16, backgroundColor: "#050B14", borderWidth: 1, borderColor: "rgba(34,211,238,0.25)", borderRadius: 10, padding: 12, minHeight: 56 },
+  messageInput: { flex: 1, minHeight: 56 },
+  refreshBtn: { minHeight: 56, justifyContent: "center", paddingHorizontal: 10 },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, minHeight: 48 },
-  primaryText: { color: "#06101B", fontSize: 12, fontWeight: "900" },
-  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 48 },
-  smallButtonText: { color: "#67E8F9", fontWeight: "800", fontSize: 12 },
-  ghostButton: { paddingHorizontal: 8, paddingVertical: 7, justifyContent: "center", minHeight: 48 },
-  ghostText: { color: "#94A3B8", fontWeight: "700", fontSize: 12 },
+  primaryButton: { backgroundColor: "#22D3EE", padding: 11, alignItems: "center", justifyContent: "center", borderRadius: 7, minHeight: 56 },
+  primaryText: { color: "#06101B", fontSize: 16, fontWeight: "900" },
+  smallButton: { borderWidth: 1, borderColor: "#22D3EE", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 7, justifyContent: "center", minHeight: 56 },
+  smallButtonText: { color: "#67E8F9", fontWeight: "900", fontSize: 15 },
+  ghostButton: { paddingHorizontal: 8, paddingVertical: 7, justifyContent: "center", minHeight: 56 },
+  ghostText: { color: "#CBD5E1", fontWeight: "800", fontSize: 15 },
   disabled: { opacity: 0.5 },
-  personTap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 48 },
+  personTap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0, minHeight: 56 },
   avatar: { width: 72, height: 72, borderRadius: 36 },
-  avatarSmall: { width: 42, height: 42, borderRadius: 21 },
+  avatarSmall: { width: 56, height: 56, borderRadius: 28 },
   avatarFallback: { backgroundColor: "#164E63", alignItems: "center", justifyContent: "center" },
   avatarLetter: { color: "#ECFEFF", fontWeight: "900", fontSize: 16 },
-  personRow: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
+  personRow: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 10, minHeight: 76, borderBottomWidth: 1, borderBottomColor: "#1E293B", flexWrap: "wrap" },
   personInfo: { flex: 1, minWidth: 0, gap: 2 },
   actions: { flexDirection: "row", gap: 6, flexWrap: "wrap", width: "100%" },
   bubble: { gap: 2, padding: 10, borderRadius: 8, maxWidth: "92%" },
   bubbleMine: { alignSelf: "flex-end", backgroundColor: "rgba(34,211,238,0.16)" },
   bubbleTheirs: { alignSelf: "flex-start", backgroundColor: "#101D30" },
-  link: { color: "#38BDF8", fontWeight: "800", fontSize: 12 },
+  link: { color: "#38BDF8", fontWeight: "900", fontSize: 15 },
   notice: { color: "#67E8F9", padding: 10, backgroundColor: "rgba(34,211,238,0.1)", borderRadius: 6 },
   errorText: { color: "#FCA5A5", fontSize: 12 },
-  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
+  dangerButton: { backgroundColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, minHeight: 56, justifyContent: "center" },
   dangerText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
-  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 },
+  dangerOutline: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, minHeight: 56, justifyContent: "center" },
   dangerOutlineText: { color: "#FCA5A5", fontWeight: "900", fontSize: 12 },
   reportPhoto: { width: 160, height: 160, borderRadius: 10, marginTop: 6 },
   modalOverlay: { flex: 1, backgroundColor: "rgba(2, 6, 17, 0.78)", justifyContent: "flex-end", padding: 10 },
