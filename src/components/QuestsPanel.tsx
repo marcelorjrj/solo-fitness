@@ -389,7 +389,6 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                         {Math.ceil((questMinSeconds(quest) * 1000 - (Date.now() - quest.startedAt)) / 1000)}s
                       </Text>
                     </TouchableOpacity>
-                    <Text style={styles.hintText}>Tempo mínimo para confirmar que o treino foi de verdade.</Text>
                   </>
                 ) : (
                   <Pressable
@@ -487,7 +486,6 @@ export function QuestsPanel({ player, isPremium = false, onUpdatePlayer, onShare
                       ⏱️ Treinando… faltam {Math.ceil((60_000 - (Date.now() - extraMission.startedAt)) / 1000)}s
                     </Text>
                   </TouchableOpacity>
-                  <Text style={styles.hintText}>Tempo mínimo para confirmar que o treino foi de verdade.</Text>
                 </>
               ) : (
                 <Pressable
@@ -550,7 +548,7 @@ const styles = StyleSheet.create({
   missionIconExtra: { backgroundColor: "rgba(217,119,6,0.9)", borderColor: "rgba(253,224,71,0.85)" },
   missionIconText: { fontSize: 32 },
   missionTexts: { flex: 1, minWidth: 0, gap: 2 },
-  questTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "900", lineHeight: 24 },
+  questTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", lineHeight: 22, flexShrink: 1 },
   questMeta: { color: "#FED7AA", fontSize: 15, fontWeight: "700", lineHeight: 19 },
   rewardBox: { flexShrink: 0, alignItems: "flex-end", gap: 1 },
   rewardXp: { color: "#FBBF24", fontSize: 18, fontWeight: "900" },
